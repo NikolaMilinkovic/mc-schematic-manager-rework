@@ -7,7 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:preview": "node --experimental-strip-types tests/preview-lifecycle.test.mjs",
+    "test:preview:browser": "node tests/preview-cache-browser.cjs",
+    "postinstall": "patch-package --error-on-fail",
+    "test:membership": "node --experimental-strip-types --test tests/membership-draft.test.mjs",
+    "test:summaries": "node --test tests/collection-summaries.test.mjs",
+    "test:tags": "node --test tests/studio-tags.test.mjs",
+    "test:library": "node --test tests/library.test.mjs",
+    "test:library:browser": "node tests/library-browser.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -22,7 +30,7 @@
     "react-router-dom": "^7.14.2",
     "react-toastify": "^11.1.0",
     "sass": "^1.99.0",
-    "schematic-renderer": "^1.1.25",
+    "schematic-renderer": "1.1.25",
     "three": "^0.184.0",
     "uuid": "^14.0.0",
     "zustand": "^5.0.12"
@@ -41,6 +49,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.5.0",
+    "patch-package": "8.0.1",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.58.2",
     "vite": "^8.0.9"

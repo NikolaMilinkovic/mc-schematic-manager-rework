@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import customFetch from "../lib/custom_fetch";
+import { useUserStore } from "./user_store";
 
 export type SchematicImage = {
   key: string;
@@ -15,7 +16,9 @@ export type SchematicBlurHash = {
 export type Schematic = {
   _id: string;
   name: string;
+  description?: string;
   tags: string[];
+  tag_ids: string[];
   created_at: string;
   original_file_name?: string;
   file?: unknown;
@@ -48,6 +51,7 @@ type SchematicsState = {
         Schematic,
         | "name"
         | "tags"
+        | "tag_ids"
         | "image"
         | "blur_hash"
         | "original_file_name"
@@ -63,6 +67,8 @@ type SchematicsPageResponse = {
   totalCount: number;
 };
 
+let latestSchematicRequest = 0;
+
 export const useSchematicsStore = create<SchematicsState>((set, get) => ({
   schematics: [],
   searchTerm: "",
@@ -74,6 +80,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
   pageSize: 100,
   totalCount: 0,
   fetchSchematics: async (page) => {
+    const requestId = ++latestSchematicRequest;
     const {
       searchTerm,
       selectedTags,
@@ -96,7 +103,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
       }
 
       if (selectedTags.length > 0) {
-        params.set("tags", selectedTags.join(","));
+        params.set("tag_ids", selectedTags.join(","));
       }
 
       if (selectedCollectionIds.length > 0) {
@@ -107,6 +114,8 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         `/schematics?${params.toString()}`,
         "GET",
       );
+
+      if (requestId !== latestSchematicRequest) return;
 
       if (response.status >= 400) {
         set({
@@ -129,6 +138,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         error: null,
       });
     } catch {
+      if (requestId !== latestSchematicRequest) return;
       set({
         schematics: [],
         isLoading: false,
@@ -172,3 +182,23 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
     void get().fetchSchematics(page);
   },
 }));
+
+useUserStore.subscribe((state, previous) => {
+  const key = (user: typeof state.activeUser) =>
+    user
+      ? `${String(user.role)}:${String(user._id)}:${String(user.parent_user_id ?? "")}`
+      : null;
+  if (key(state.activeUser) !== key(previous.activeUser)) {
+    latestSchematicRequest++;
+    useSchematicsStore.setState({
+      schematics: [],
+      searchTerm: "",
+      selectedTags: [],
+      selectedCollectionIds: [],
+      currentPage: 1,
+      totalCount: 0,
+      isLoading: false,
+      error: null,
+    });
+  }
+});

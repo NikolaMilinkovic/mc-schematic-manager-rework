@@ -92,7 +92,7 @@ const Collections: React.FC = () => {
       <main className="collections-page__content">
         <div className="collections-page__layout">
           {!isCompactLayout && (
-            <Card className="collections-page__sidebar-card" radius="sm" p="lg">
+            <Card className="collections-page__sidebar-card" radius="sm" p="md">
               <AddCollection onSuccess={handleAddCollectionSuccess} />
             </Card>
           )}
@@ -260,7 +260,7 @@ const Collections: React.FC = () => {
         opened={isAddDrawerOpened}
         onClose={closeAddDrawer}
         position="left"
-        size={isCompactLayout ? "100%" : 360}
+        size={300}
         withCloseButton={false}
         classNames={{
           content: "collections-page__drawer",
@@ -281,7 +281,10 @@ const Collections: React.FC = () => {
 
         <div className="collections-page__drawer-content">
           <Card className="collections-page__drawer-panel" radius="sm" p="md">
-            <AddCollection onSuccess={handleAddCollectionSuccess} />
+            <AddCollection
+              onSuccess={handleAddCollectionSuccess}
+              onCollapse={closeAddDrawer}
+            />
           </Card>
         </div>
       </Drawer>

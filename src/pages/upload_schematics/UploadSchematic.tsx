@@ -1,8 +1,13 @@
+import {
+  notifySchematicSaved,
+  schematicWriteError,
+  type SchematicWriteResponse,
+} from "../../lib/schematicWriteResponse";
 import { useEffect, useState } from "react";
 import { Button, Stack, Text, TextInput, Title } from "@mantine/core";
 import customFetch from "../../lib/custom_fetch";
 import { popupMessage } from "../../lib/popupMessage";
-import { compressImage, encodeToBlurHash } from "../../lib/imageUtils";
+import { encodeToBlurHash } from "../../lib/imageUtils";
 import FileInput from "./components/fileInput/FileInput";
 import ImgInput from "./components/imgInput/ImgInput";
 import TagsInput from "./components/tagsInput/TagsInput";
@@ -14,8 +19,6 @@ import CollectionsPicker, {
 import { useCollectionsStore } from "../../store/collections_store";
 import "./upload-schematic.scss";
 
-type TagsResponse = Array<{ tags: string[] }>;
-
 const IMG_TYPES = new Set(["png", "jpg", "jpeg"]);
 const SCHEM_TYPES = new Set(["schematic", "schem"]);
 
@@ -23,15 +26,10 @@ function fileExt(file: File): string {
   return file.name.split(".").pop()?.toLowerCase() ?? "";
 }
 
-function uniqueTags(tags: string[]): string[] {
-  return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
-}
-
 function UploadSchematic() {
   const [isPageEntering, setIsPageEntering] = useState(true);
   const [tags, setTags] = useState<string[]>([]);
   const [schematicName, setSchematicName] = useState("");
-  const [tagAutocomplete, setTagAutocomplete] = useState<string[]>([]);
   const [selectedCollections, setSelectedCollections] = useState<Collection[]>(
     [],
   );
@@ -68,17 +66,6 @@ function UploadSchematic() {
     void fetchCollectionOptions();
   }, [fetchCollectionOptions]);
 
-  useEffect(() => {
-    async function fetchTags() {
-      const res = await customFetch<TagsResponse>("/schematics/tags", "GET");
-      const firstEntry = res.data[0];
-      if (firstEntry?.tags) {
-        setTagAutocomplete(uniqueTags(firstEntry.tags));
-      }
-    }
-    fetchTags();
-  }, []);
-
   function resetForm() {
     setTags([]);
     setSchematicName("");
@@ -113,7 +100,8 @@ function UploadSchematic() {
     try {
       const formData = new FormData();
 
-      const compressedImage = await compressImage(imageFile);
+      // Preserve original pixels; canvas export can be altered by browser privacy protection.
+      const uploadImage = imageFile;
 
       const toBase64 = (blob: Blob): Promise<string> =>
         new Promise((resolve, reject) => {
@@ -123,21 +111,20 @@ function UploadSchematic() {
           reader.onerror = reject;
         });
 
-      const imageBase64 = await toBase64(compressedImage);
+      const imageBase64 = await toBase64(uploadImage);
       formData.append("image", imageBase64);
 
-      const { blurHash, width, height } =
-        await encodeToBlurHash(compressedImage);
+      const { blurHash, width, height } = await encodeToBlurHash(uploadImage);
       formData.append("blurHash", blurHash);
       formData.append("blurHashWidth", String(width));
       formData.append("blurHashHeight", String(height));
 
       formData.append("schematicFile", schematicFile);
-      formData.append("tags", tags.join(","));
+      formData.append("tag_ids", JSON.stringify(tags));
       formData.append("schematicName", schematicName);
       formData.append("collectionsList", JSON.stringify(selectedCollections));
 
-      const response = await customFetch<unknown>(
+      const response = await customFetch<SchematicWriteResponse>(
         "/schematics/upload",
         "POST",
         formData,
@@ -145,14 +132,12 @@ function UploadSchematic() {
 
       if (response.status === 201) {
         resetForm();
-        popupMessage("Schematic uploaded successfully!", "success");
-      } else if (response.status === 400) {
+        notifySchematicSaved(response.data, "Schematic uploaded successfully!");
+      } else {
         popupMessage(
-          "This schematic already exists on your profile - canceling upload.",
+          schematicWriteError(response.data, "Error uploading the schematic."),
           "error",
         );
-      } else {
-        popupMessage("Error uploading the schematic.", "error");
       }
     } catch (err) {
       console.error(err);
@@ -212,51 +197,68 @@ function UploadSchematic() {
             </Text>
           </div>
 
-          <div className="upload-schematic__card-content">
-            <Stack gap="md" className="upload-schematic__fields">
-              <TextInput
-                label="Name"
-                placeholder="Enter a name..."
-                value={schematicName}
-                onChange={(e) => setSchematicName(e.target.value)}
-                required
-                withAsterisk={false}
-                classNames={{
-                  label: "upload-schematic__field-label",
-                  input: "upload-schematic__field-input",
-                }}
+          <div className="upload-schematic__body">
+            <div className="upload-schematic__file">
+              <FileInput
+                file={schematicFile}
+                onChange={setSchematicFile}
+                label="Schematic file"
+                placeholder="Choose a file, or drop it here"
               />
+              <Text className="upload-schematic__file-hint">
+                .schem, .schematic or .zip
+              </Text>
+            </div>
+            <div className="upload-schematic__card-content">
+              <Stack gap="md" className="upload-schematic__fields">
+                <TextInput
+                  label="Name"
+                  placeholder="Enter a name..."
+                  value={schematicName}
+                  onChange={(e) => setSchematicName(e.target.value)}
+                  required
+                  withAsterisk={false}
+                  classNames={{
+                    label: "upload-schematic__field-label",
+                    input: "upload-schematic__field-input",
+                  }}
+                />
 
-              <FileInput file={schematicFile} onChange={setSchematicFile} />
+                <TagsInput tags={tags} setTags={setTags} />
 
-              <ImgInput file={imageFile} onChange={setImageFile} />
+                <CollectionsPicker
+                  label="Collections"
+                  collectionsData={collectionsList}
+                  updateSchematicCollections={setSelectedCollections}
+                />
+              </Stack>
 
-              <TagsInput
-                tags={tags}
-                setTags={setTags}
-                autocomplete={tagAutocomplete}
-              />
-
-              <CollectionsPicker
-                collectionsData={collectionsList}
-                updateSchematicCollections={setSelectedCollections}
-              />
-
-              <Button
-                type="submit"
-                fullWidth
-                loading={isSubmitting}
-                className="upload-schematic__submit"
+              <Stack
+                gap="lg"
+                className="upload-schematic__preview-column"
+                data-has-file={Boolean(schematicFile)}
               >
-                Upload Schematic
-              </Button>
-            </Stack>
-
-            <SchematicRendererInline
-              className="upload-schematic__preview"
-              schematicFile={schematicFile}
-              schematicName={displaySchematicName}
-            />
+                <SchematicRendererInline
+                  className="upload-schematic__preview"
+                  schematicFile={schematicFile}
+                  schematicName={displaySchematicName}
+                />
+                <ImgInput
+                  file={imageFile}
+                  onChange={setImageFile}
+                  placeholder="Choose a preview image"
+                />
+              </Stack>
+            </div>
+          </div>
+          <div className="upload-schematic__footer">
+            <Button
+              type="submit"
+              loading={isSubmitting}
+              className="ui-button-template ui-button-template--accent upload-schematic__submit"
+            >
+              Upload Schematic
+            </Button>
           </div>
         </form>
       </div>

@@ -1,3 +1,8 @@
+import {
+  notifySchematicSaved,
+  schematicWriteError,
+  type SchematicWriteResponse,
+} from "../../../lib/schematicWriteResponse";
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
@@ -9,7 +14,7 @@ import {
   Title,
 } from "@mantine/core";
 import customFetch from "../../../lib/custom_fetch";
-import { compressImage, encodeToBlurHash } from "../../../lib/imageUtils";
+import { encodeToBlurHash } from "../../../lib/imageUtils";
 import { popupMessage } from "../../../lib/popupMessage";
 import type { Schematic } from "../../../store/schematic_store";
 import { useCollectionsStore } from "../../../store/collections_store";
@@ -21,8 +26,6 @@ import FileInput from "../../upload_schematics/components/fileInput/FileInput";
 import ImgInput from "../../upload_schematics/components/imgInput/ImgInput";
 import TagsInput from "../../upload_schematics/components/tagsInput/TagsInput";
 import "./editSchematic.scss";
-
-type TagsResponse = Array<{ tags: string[] }>;
 
 type SchematicCollectionsResponse = {
   currentCollections: Array<{
@@ -39,6 +42,7 @@ type EditSchematicProps = {
     schematicId: string;
     schematicName: string;
     tags: string[];
+    tag_ids: string[];
     imageBase64?: string;
     blurHash?: {
       hash: string;
@@ -147,7 +151,6 @@ function EditSchematic({
 
   const [tags, setTags] = useState<string[]>([]);
   const [schematicName, setSchematicName] = useState("");
-  const [tagAutocomplete, setTagAutocomplete] = useState<string[]>([]);
   const [selectedCollections, setSelectedCollections] = useState<
     PickerCollection[]
   >([]);
@@ -168,24 +171,12 @@ function EditSchematic({
   }, [fetchCollectionOptions, opened, schematic]);
 
   useEffect(() => {
-    async function fetchTags() {
-      const res = await customFetch<TagsResponse>("/schematics/tags", "GET");
-      const firstEntry = res.data[0];
-      if (firstEntry?.tags) {
-        setTagAutocomplete(uniqueTags(firstEntry.tags));
-      }
-    }
-
-    void fetchTags();
-  }, []);
-
-  useEffect(() => {
     if (!opened || !schematic) {
       return;
     }
 
     setSchematicName(schematic.name ?? "");
-    setTags(uniqueTags(schematic.tags ?? []));
+    setTags(uniqueTags(schematic.tag_ids ?? []));
     setInitialCollections([]);
     setSelectedCollections([]);
     setSchematicFile(null);
@@ -263,7 +254,7 @@ function EditSchematic({
         selectedCollections,
       );
 
-      formData.append("tags", normalizedTags.join(","));
+      formData.append("tag_ids", JSON.stringify(normalizedTags));
       formData.append("schematicName", normalizedName);
       formData.append("updatedCollections", JSON.stringify(updatedCollections));
       formData.append("removedCollections", JSON.stringify(removedCollections));
@@ -282,11 +273,11 @@ function EditSchematic({
         | undefined;
 
       if (imageFile) {
-        const compressedImage = await compressImage(imageFile);
-        imageBase64 = await toBase64(compressedImage);
+        // Preserve original pixels; canvas export can be altered by browser privacy protection.
+        const uploadImage = imageFile;
+        imageBase64 = await toBase64(uploadImage);
 
-        const { blurHash, width, height } =
-          await encodeToBlurHash(compressedImage);
+        const { blurHash, width, height } = await encodeToBlurHash(uploadImage);
 
         formData.append("image", imageBase64);
         formData.append("blurHash", blurHash);
@@ -300,27 +291,31 @@ function EditSchematic({
         };
       }
 
-      const response = await customFetch<unknown>(
+      const response = await customFetch<SchematicWriteResponse>(
         `/schematics/${schematic._id}`,
         "PATCH",
         formData,
       );
 
       if (response.status !== 200 && response.status !== 201) {
-        popupMessage("Failed to update schematic.", "error");
+        popupMessage(
+          schematicWriteError(response.data, "Failed to update schematic."),
+          "error",
+        );
         return;
       }
 
       onUpdated?.({
         schematicId: schematic._id,
         schematicName: normalizedName,
-        tags: normalizedTags,
+        tags: response.data.tags ?? schematic.tags,
+        tag_ids: response.data.tag_ids ?? normalizedTags,
         imageBase64,
         blurHash: blurHashPayload,
         originalFileName: schematicFile?.name,
       });
 
-      popupMessage("Schematic updated successfully.", "success");
+      notifySchematicSaved(response.data, "Schematic updated successfully.");
       onClose();
     } catch (error) {
       console.error(error);
@@ -374,11 +369,7 @@ function EditSchematic({
             }}
           />
 
-          <TagsInput
-            tags={tags}
-            setTags={setTags}
-            autocomplete={tagAutocomplete}
-          />
+          <TagsInput tags={tags} setTags={setTags} />
 
           {isFetchingCollections ? (
             <div className="edit-schematic__collections-loading">
@@ -430,7 +421,7 @@ function EditSchematic({
             radius="sm"
             loading={isSubmitting}
             disabled={isFetchingCollections}
-            className="edit-schematic__submit"
+            className="ui-button-template ui-button-template--accent edit-schematic__submit"
           >
             Save Changes
           </Button>

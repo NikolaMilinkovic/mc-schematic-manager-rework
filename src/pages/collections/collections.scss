@@ -41,17 +41,24 @@
   }
 
   &__layout {
+    @include side-panel.side-panel-resize(grid-template-columns);
     height: 100%;
     display: grid;
-    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    grid-template-columns: side-panel.$side-panel-width minmax(0, 1fr);
     gap: 14px;
     align-items: stretch;
     padding: var(--page-gap);
+
+    &:has(> .collections-page__sidebar-card [data-collapsed="true"]) {
+      grid-template-columns: side-panel.$side-panel-collapsed-width minmax(0, 1fr);
+    }
   }
 
   &__sidebar-card {
     @include side-panel.side-panel-shell($surface-opacity: 65%);
     height: 100%;
+
+    min-width: 0;
   }
 
   &__collections-card {
@@ -211,6 +218,10 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+
+    .add-collection-panel__form {
+      width: 100%;
+    }
   }
 
   &__drawer-panel {

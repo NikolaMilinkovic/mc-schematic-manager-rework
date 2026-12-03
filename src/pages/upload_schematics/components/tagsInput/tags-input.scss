@@ -3,6 +3,14 @@
 .tags-input {
   width: 100%;
 
+  .tags-input__manage-link {
+    color: var(--text-secondary);
+
+    &:hover {
+      color: var(--accent-primary-hover);
+    }
+  }
+
   .tags-input__label {
     color: var(--text-secondary);
     font-size: 0.85rem;

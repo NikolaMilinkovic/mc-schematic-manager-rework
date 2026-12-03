@@ -23,8 +23,7 @@ type NavbarProps = {
 };
 
 const defaultItems: NavItem[] = [
-  { label: "Schematics", to: "/" },
-  { label: "Collections", to: "/collections" },
+  { label: "Library", to: "/" },
   { label: "Upload", to: "/upload-schematic" },
 ];
 
@@ -58,7 +57,11 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
 
   function isActive(path: string): boolean {
     if (path === "/") {
-      return location.pathname === "/";
+      return (
+        location.pathname === "/" ||
+        location.pathname === "/library" ||
+        location.pathname.startsWith("/library/")
+      );
     }
 
     return (
@@ -187,6 +190,9 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
                 <Menu.Item onClick={() => handleNavigate("/profile/me")}>
                   Profile
                 </Menu.Item>
+                <Menu.Item onClick={() => handleNavigate("/settings/tags")}>
+                  Studio tags
+                </Menu.Item>
                 <Menu.Item onClick={handleLogout} c="red">
                   Logout
                 </Menu.Item>
@@ -236,6 +242,13 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
             onClick={() => handleNavigate("/profile/me")}
           >
             Profile
+          </Button>
+          <Button
+            className="navbar-modern__drawer-link"
+            variant="subtle"
+            onClick={() => handleNavigate("/settings/tags")}
+          >
+            Studio tags
           </Button>
           <Button
             className="navbar-modern__drawer-logout"

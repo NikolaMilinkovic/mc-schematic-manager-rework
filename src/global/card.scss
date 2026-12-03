@@ -99,7 +99,7 @@
   &:focus-visible,
   &:active {
     color: var(--text-primary);
-    background: color-mix(in srgb, var(--accent-primary-soft) 36%, transparent);
+    background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
     border-color: var(--border-accent);
   }
 }

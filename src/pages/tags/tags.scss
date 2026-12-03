@@ -1,0 +1,164 @@
+@use "../../global/card.scss" as card;
+@use "../../global/side-panel.scss" as side-panel;
+
+.authenticated-page-background.tag-settings {
+  height: calc(100vh - 66px);
+  min-height: 0;
+  place-items: start center;
+  align-content: stretch;
+  padding: 20px;
+
+  .authenticated-page-background__content {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    align-self: stretch;
+  }
+}
+
+@supports (height: 100dvh) {
+  .authenticated-page-background.tag-settings {
+    height: calc(100dvh - 66px);
+  }
+}
+
+.tag-settings {
+  &__content {
+    width: min(960px, 100%);
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    overflow: hidden;
+  }
+
+  &__controls {
+    flex-shrink: 0;
+  }
+
+  &__heading {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  &__title {
+    color: var(--text-primary);
+    font-size: 1.18rem;
+    font-weight: 700;
+  }
+
+  &__subtitle {
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  &__create-panel {
+    @include side-panel.side-panel-shell(
+      $surface-opacity: 65%,
+      $border-color: var(--border-subtle),
+      $with-shadow: false
+    );
+  }
+
+  &__new-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__label {
+    margin-bottom: 6px;
+    color: var(--text-secondary);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
+  &__input {
+    @include side-panel.side-panel-input();
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 8px;
+    padding-right: 2px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    transform: translateZ(0);
+  }
+
+  &__row {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  &__actions {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  &__button {
+    @include card.card-button-base();
+
+    &:disabled:not([data-loading]),
+    &[data-disabled]:not([data-loading]) {
+      background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+      border-color: var(--border-default);
+      color: var(--text-disabled);
+    }
+
+    &--add {
+      @include card.card-button-get();
+    }
+
+    &--muted {
+      @include card.card-button-muted();
+    }
+
+    &--danger {
+      @include card.card-button-danger();
+    }
+  }
+
+  &__modal-content {
+    border: 1px solid var(--border-default);
+    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+  }
+
+  &__modal-header {
+    background: transparent;
+  }
+
+  &__modal-title {
+    color: var(--text-primary);
+  }
+}
+
+@media (max-width: 640px) {
+  .authenticated-page-background.tag-settings {
+    padding: 16px 12px;
+  }
+}

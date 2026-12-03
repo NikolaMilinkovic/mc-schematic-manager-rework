@@ -1,4 +1,7 @@
 .browse-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 0;
 
   &__drawer {
@@ -39,6 +42,10 @@
 
   &__drawer-content {
     min-height: 0;
+
+    .browse-schematics__filters-body {
+      width: 100%;
+    }
 
     .browse-schematics__filters-panel {
       height: auto;

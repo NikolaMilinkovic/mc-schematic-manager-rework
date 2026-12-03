@@ -11,7 +11,9 @@
   background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
   min-height: 68px;
   cursor: pointer;
-  @include animations.interactive-card-hover-transition();
+  @include animations.interactive-card-hover-transition(
+    $hover-box-shadow: 0 2px 6px color-mix(in srgb, var(--accent-primary) 8%, transparent)
+  );
 
   &:has(.collection-row__button--danger:hover),
   &:has(.collection-row__button--danger:focus-visible) {

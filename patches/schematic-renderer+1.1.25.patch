@@ -1,0 +1,1281 @@
+diff --git a/node_modules/schematic-renderer/dist/SchematicRenderer.d.ts b/node_modules/schematic-renderer/dist/SchematicRenderer.d.ts
+index 13a8c95..188b203 100644
+--- a/node_modules/schematic-renderer/dist/SchematicRenderer.d.ts
++++ b/node_modules/schematic-renderer/dist/SchematicRenderer.d.ts
+@@ -27,6 +27,7 @@ import { RegionManager } from "./managers/RegionManager";
+ import { RegionInteractionHandler } from "./managers/highlight/RegionInteractionHandler";
+ export declare class SchematicRenderer {
+     canvas: HTMLCanvasElement;
++    initializationPromise: Promise<void>;
+     clock: THREE.Clock;
+     options: SchematicRendererOptions;
+     eventEmitter: EventEmitter;
+diff --git a/node_modules/schematic-renderer/dist/SchematicRenderer.js b/node_modules/schematic-renderer/dist/SchematicRenderer.js
+index 0395833..569a7e3 100644
+--- a/node_modules/schematic-renderer/dist/SchematicRenderer.js
++++ b/node_modules/schematic-renderer/dist/SchematicRenderer.js
+@@ -373,7 +373,9 @@ export class SchematicRenderer {
+         // Bind pointer events for immediate wake-up from idle mode
+         this.bindPointerEvents();
+         // Start the initialization process
+-        this.initialize(schematicData, defaultResourcePacks);
++        this.initializationPromise = this.initialize(schematicData, defaultResourcePacks);
++        // Callers may observe initialization errors without causing unhandled rejections.
++        void this.initializationPromise.catch(() => {});
+     }
+     updateCameraPosition() {
+         this.state.cameraPosition.copy(this.cameraManager.activeCamera.position);
+@@ -460,9 +462,11 @@ export class SchematicRenderer {
+                 await initializeNucleationWasm(nucleationWasm);
+                 SchematicRenderer.isNucleationInitialized = true;
+             }
++            if (this.isDisposed) return;
+             // Step 2: Initialize resource packs
+             showProgress("Initializing resource packs...", 0.3);
+             await this.initializeResourcePacks(defaultResourcePacks);
++            if (this.isDisposed) return;
+             // Step 4: Initialize builders and managers
+             showProgress("Setting up renderer components...", 0.6);
+             this.worldMeshBuilder = new WorldMeshBuilder(this, this.cubane);
+@@ -481,6 +485,7 @@ export class SchematicRenderer {
+             // Initialize RenderManager (async for WebGPU support)
+             this.renderManager = new RenderManager(this);
+             await this.renderManager.initialize();
++            if (this.isDisposed) return;
+             // Log renderer type
+             if (this.renderManager.isWebGPU) {
+                 console.log("%c[SchematicRenderer] Using WebGPU Renderer", "color: #4caf50; font-weight: bold");
+@@ -503,6 +508,7 @@ export class SchematicRenderer {
+                 showProgress("Loading initial schematics...", 0.75);
+                 await this.schematicManager.loadSchematics(schematicData);
+             }
++            if (this.isDisposed) return;
+             // Step 6: Setup camera and interaction
+             showProgress("Finalizing setup...", 0.9);
+             // Use the improved focusOnSchematics for better auto-framing
+@@ -522,20 +528,17 @@ export class SchematicRenderer {
+             this.options.callbacks?.onRendererInitialized?.(this);
+             this.canvas.dispatchEvent(new CustomEvent("rendererInitialized"));
+             // Hide progress bar after a short delay to show completion state
+-            setTimeout(() => {
+-                if (this.options.enableProgressBar && this.uiManager) {
++            this.initializationProgressTimeout = setTimeout(() => {
++                if (!this.isDisposed && this.options.enableProgressBar && this.uiManager) {
+                     this.uiManager.hideProgressBar();
+                 }
+             }, 500);
+         }
+         catch (error) {
++            if (this.isDisposed) return;
+             console.error("Failed to initialize SchematicRenderer:", error);
+-            // Show error in progress bar
+-            if (this.options.enableProgressBar && this.uiManager) {
+-                this.uiManager.updateProgress(1.0, "Initialization failed");
+-                setTimeout(() => this.uiManager?.hideProgressBar(), 2000);
+-            }
+-            console.error(error);
++            this.dispose();
++            throw error;
+         }
+     }
+     initializeInteractionComponents() {
+@@ -676,7 +679,7 @@ export class SchematicRenderer {
+      * @param force - Force reload even if Cubane already has packs loaded
+      */
+     async reloadResourcePacksIntoCubane(force = false) {
+-        if (!this.cubane)
++        if (this.isDisposed || !this.cubane)
+             return;
+         try {
+             const enabledPacks = this.resourcePackManager.getEnabledPacksWithBlobs();
+@@ -698,10 +701,12 @@ export class SchematicRenderer {
+             try {
+                 // Clear existing packs first (important when packs are disabled)
+                 await this.cubane.removeAllPacks();
++                if (this.isDisposed) return;
+                 // Load enabled packs
+                 for (const pack of packsToLoad) {
+                     try {
+                         await this.cubane.loadResourcePack(pack.blob);
++                        if (this.isDisposed) return;
+                         console.log(`  ✓ Loaded: ${pack.name}`);
+                     }
+                     catch (error) {
+@@ -711,8 +716,10 @@ export class SchematicRenderer {
+             }
+             finally {
+                 // End batch mode - this triggers a single atlas rebuild with all packs
+-                await this.cubane.endPackBatchUpdate();
++                if (!this.isDisposed) await this.cubane.endPackBatchUpdate();
++                if (this.isDisposed) this.cubane.dispose();
+             }
++            if (this.isDisposed) return;
+             // Clear MaterialRegistry cache so new textures are used
+             MaterialRegistry.clear();
+             // Invalidate WorldMeshBuilder cache so new textures are used
+@@ -766,6 +773,7 @@ export class SchematicRenderer {
+     }
+     async initializeResourcePacks(defaultResourcePacks) {
+         await this.resourcePackManager.initPromise;
++        if (this.isDisposed) return;
+         // Check if Cubane already has packs loaded (from auto-restore)
+         const cubanePackCount = this.cubane.getPackCount?.() ?? 0;
+         if (cubanePackCount > 0) {
+@@ -774,6 +782,7 @@ export class SchematicRenderer {
+         }
+         // Get resource pack blobs from your existing system
+         const resourcePackBlobs = await this.resourcePackManager.getResourcePackBlobs(defaultResourcePacks || {});
++        if (this.isDisposed) return;
+         if (resourcePackBlobs.length === 0) {
+             console.log("[SchematicRenderer] No resource packs to load");
+             return;
+@@ -786,6 +795,7 @@ export class SchematicRenderer {
+                 const blob = resourcePackBlobs[i];
+                 try {
+                     await this.cubane.loadResourcePack(blob);
++                    if (this.isDisposed) return;
+                 }
+                 catch (error) {
+                     console.error(`Failed to load resource pack ${i + 1}:`, error);
+@@ -794,8 +804,10 @@ export class SchematicRenderer {
+         }
+         finally {
+             // End batch mode - triggers single atlas rebuild with all packs
+-            await this.cubane.endPackBatchUpdate();
++            if (!this.isDisposed) await this.cubane.endPackBatchUpdate();
++            if (this.isDisposed) this.cubane.dispose();
+         }
++        if (this.isDisposed) return;
+         // Store the blobs for backward compatibility if needed
+         this.options.resourcePackBlobs = resourcePackBlobs;
+     }
+@@ -818,7 +830,7 @@ export class SchematicRenderer {
+                 }
+                 // Immediately schedule next frame with requestAnimationFrame
+                 if (this.animationFrameId !== null) {
+-                    clearTimeout(this.animationFrameId);
++                    cancelAnimationFrame(this.animationFrameId);
+                     this.animationFrameId = null;
+                 }
+                 this.animationFrameId = requestAnimationFrame(() => this.animate());
+@@ -864,8 +876,9 @@ export class SchematicRenderer {
+         if (this.enableAdaptiveFPS) {
+             // Detect camera movement for adaptive FPS
+             const camera = this.cameraManager.activeCamera.camera;
+-            const cameraMoved = !camera.position.equals(this.lastCameraPosition) ||
+-                !camera.quaternion.equals(this.lastCameraQuaternion);
++            // Ignore subpixel damping residue so a settled camera can become idle.
++            const cameraMoved = camera.position.distanceToSquared(this.lastCameraPosition) > 1e-8 ||
++                1 - Math.abs(camera.quaternion.dot(this.lastCameraQuaternion)) > 1e-10;
+             if (cameraMoved) {
+                 this.lastInteractionTime = now;
+                 this.lastCameraPosition.copy(camera.position);
+@@ -1502,59 +1515,38 @@ export class SchematicRenderer {
+         };
+     }
+     dispose() {
+-        // Mark as disposed to stop animation loop
++        if (this.isDisposed) return;
+         this.isDisposed = true;
+-        // Cancel the animation frame/timeout to stop the loop immediately
+         if (this.animationFrameId !== null) {
+             cancelAnimationFrame(this.animationFrameId);
+             this.animationFrameId = null;
+         }
+-        // Cancel idle timeout if active
+         if (this.idleTimeoutId !== null) {
+             clearTimeout(this.idleTimeoutId);
+             this.idleTimeoutId = null;
+         }
+-        // Unbind pointer events
++        clearTimeout(this.initializationProgressTimeout);
++        // Observe mesh rejection before terminating workers during a build.
++        void this.schematicManager?.removeAllSchematics();
++        this.worldMeshBuilder?.dispose();
++        if (this.canvas.schematicRenderer === this) delete this.canvas.schematicRenderer;
+         this.unbindPointerEvents();
+-        // Dispose keyboard controls
+-        if (this.keyboardControls) {
+-            this.keyboardControls.dispose();
+-            this.keyboardControls = undefined;
+-        }
+-        // Dispose inspector
+-        if (this.inspectorManager) {
+-            this.inspectorManager.dispose();
+-            this.inspectorManager = undefined;
+-        }
+-        if (this.regionManager) {
+-            this.regionManager.dispose();
+-            this.regionManager = undefined;
+-        }
+-        if (this.regionInteractionHandler) {
+-            this.regionInteractionHandler.dispose();
+-            this.regionInteractionHandler = undefined;
+-        }
+-        if (!this.renderManager) {
+-            return;
+-        }
+-        if (!this.highlightManager) {
+-            return;
+-        }
+-        if (!this.uiManager) {
+-            return;
+-        }
+-        this.highlightManager.dispose();
+-        this.renderManager.renderer.dispose();
++        this.keyboardControls?.dispose();
++        this.inspectorManager?.dispose();
++        this.regionManager?.dispose();
++        this.regionInteractionHandler?.dispose();
++        this.highlightManager?.dispose();
++        this.renderManager?.dispose();
+         this.dragAndDropManager?.dispose();
+-        this.uiManager.dispose();
++        this.uiManager?.dispose();
+         this.cameraManager.dispose();
+-        // Clean up sidebar UI
+         this.sidebar?.dispose();
+-        // Clean up resource pack manager
+         this.resourcePackManager.dispose();
+-        // Clean up Cubane resources
++        // IndexedDB may finish opening after disposal; close that late connection too.
++        void this.resourcePackManager.initPromise.then(() => {
++            this.resourcePackManager.dispose();
++        }, () => {});
+         this.cubane.dispose();
+-        // Cleanup event listeners
+         this.eventEmitter.removeAllListeners();
+     }
+ }
+diff --git a/node_modules/schematic-renderer/dist/SchematicRendererOptions.d.ts b/node_modules/schematic-renderer/dist/SchematicRendererOptions.d.ts
+index 5e2ee90..04ea1d9 100644
+--- a/node_modules/schematic-renderer/dist/SchematicRendererOptions.d.ts
++++ b/node_modules/schematic-renderer/dist/SchematicRendererOptions.d.ts
+@@ -213,6 +213,11 @@ export interface SchematicRendererOptions {
+     enableAdaptiveFPS?: boolean;
+     logFPS?: boolean;
+     idleThreshold?: number;
++    rendererOptions?: {
++        maxPixelRatio?: number;
++        antialias?: boolean;
++        preserveDrawingBuffer?: boolean;
++    };
+     interactionOptions?: InteractionManagerOptions;
+     dragAndDropOptions?: DragAndDropManagerOptions;
+     gizmoOptions?: GizmoManagerOptions;
+diff --git a/node_modules/schematic-renderer/dist/WorldMeshBuilder.d.ts b/node_modules/schematic-renderer/dist/WorldMeshBuilder.d.ts
+index 99c2c6f..3ae7f76 100644
+--- a/node_modules/schematic-renderer/dist/WorldMeshBuilder.d.ts
++++ b/node_modules/schematic-renderer/dist/WorldMeshBuilder.d.ts
+@@ -65,6 +65,8 @@ export declare class WorldMeshBuilder {
+     private batchPendingChunks;
+     private batchFinishResolve;
+     private _batchFinishReject;
++    private workerError;
++    private handleWorkerError;
+     private handleWorkerMessage;
+     private returnWorker;
+     setChunkSize(newChunkSize: number): void;
+diff --git a/node_modules/schematic-renderer/dist/WorldMeshBuilder.js b/node_modules/schematic-renderer/dist/WorldMeshBuilder.js
+index 612be79..8e827cf 100644
+--- a/node_modules/schematic-renderer/dist/WorldMeshBuilder.js
++++ b/node_modules/schematic-renderer/dist/WorldMeshBuilder.js
+@@ -253,6 +253,7 @@ export class WorldMeshBuilder {
+         return this.useGPUCompute && this.computeMeshBuilder !== null;
+     }
+     initializeWorkers() {
++        if (this.schematicRenderer.isDisposed) return;
+         if (this.workers.length > 0)
+             return;
+         // Initialize shared memory pool for zero-copy transfers
+@@ -264,6 +265,11 @@ export class WorldMeshBuilder {
+                 ? new MeshBuilderWasmWorker()
+                 : new MeshBuilderWorker();
+             worker.onmessage = (event) => this.handleWorkerMessage(worker, event);
++            worker.onerror = (event) => {
++                event.preventDefault();
++                this.handleWorkerError(new Error(event.message || "Mesh worker failed"));
++            };
++            worker.addEventListener("messageerror", () => this.handleWorkerError(new Error("Could not read mesh worker response.")));
+             this.workers.push(worker);
+             this.freeWorkers.push(worker);
+         }
+@@ -306,6 +312,18 @@ export class WorldMeshBuilder {
+             chunkCount: 0,
+         };
+     }
++    handleWorkerError(error) {
++        if (this.schematicRenderer.isDisposed) return;
++        const failure = error instanceof Error ? error : new Error(String(error || "Mesh worker failed"));
++        this.workerError = failure;
++        this.pendingRequests.forEach((request) => request.reject(failure));
++        this.pendingRequests.clear();
++        this.batchPendingChunks.forEach((request) => request.reject(failure));
++        this.batchPendingChunks.clear();
++        this._batchFinishReject?.(failure);
++        this.batchFinishResolve = null;
++        this._batchFinishReject = null;
++    }
+     handleWorkerMessage(worker, event) {
+         const { type, chunkId, error, timings, ...data } = event.data;
+         if (type === "chunkBuilt") {
+@@ -347,17 +365,7 @@ export class WorldMeshBuilder {
+             }
+         }
+         else if (type === "error") {
+-            if (chunkId) {
+-                const request = this.pendingRequests.get(chunkId);
+-                if (request) {
+-                    request.reject(new Error(error));
+-                    this.pendingRequests.delete(chunkId);
+-                    this.returnWorker(worker);
+-                }
+-            }
+-            else {
+-                console.error("[WorldMeshBuilder] Worker error:", error);
+-            }
++            this.handleWorkerError(error);
+         }
+         else if (type === "paletteUpdated") {
+             // Optional: handle palette update confirmation
+@@ -483,6 +491,7 @@ export class WorldMeshBuilder {
+         }
+     }
+     async precomputePaletteGeometries(palette) {
++        if (this.workerError) throw this.workerError;
+         performanceMonitor.startOperation("precomputePaletteGeometries");
+         // Check if palette is effectively the same
+         if (this.paletteCache?.isReady && this.paletteCache.palette.length === palette.length) {
+@@ -526,12 +535,14 @@ export class WorldMeshBuilder {
+         let currentIndex = 0;
+         const workerPromises = [];
+         const processBlock = async (index) => {
++            if (this.schematicRenderer.isDisposed) return;
+             const blockState = palette[index];
+             const blockString = this.createBlockStringFromPaletteEntry(blockState);
+             const biome = "plains";
+             try {
+                 // Get geometry from Cubane (Main Thread)
+                 const cubaneObj = await this.cubane.getBlockMesh(blockString, biome, true);
++                if (this.schematicRenderer.isDisposed) return;
+                 const extractedGeometries = cubaneObj
+                     ? this.extractAllMeshData(cubaneObj)
+                     : this.extractAllMeshData(this.createFallbackObject3D(blockString));
+@@ -606,6 +617,16 @@ export class WorldMeshBuilder {
+                 break;
+             }
+         }
++        if (this.schematicRenderer.isDisposed) {
++            for (const blockData of paletteBlockData) {
++                for (const group of blockData?.materialGroups ?? []) {
++                    group.baseGeometry?.dispose();
++                    MaterialRegistry.releaseMaterial(group.material);
++                }
++            }
++            this.cubane.dispose();
++            throw new DOMException("Preview closed", "AbortError");
++        }
+         this.paletteCache = {
+             palette: palette,
+             blockData: paletteBlockData,
+@@ -664,6 +685,8 @@ export class WorldMeshBuilder {
+      * @returns Promise with merged meshes
+      */
+     async processChunksBatched(allChunks, onProgress) {
++        if (this.workerError) throw this.workerError;
++        if (this.schematicRenderer.isDisposed) throw new DOMException("Preview closed", "AbortError");
+         if (!this.paletteCache?.isReady) {
+             throw new Error("Palette cache not ready. Call precomputePaletteGeometries() first.");
+         }
+@@ -1558,6 +1581,12 @@ export class WorldMeshBuilder {
+         console.log(`   Rendered ${allBlocks.length} blocks using instanced meshes`);
+     }
+     dispose() {
++        const error = new DOMException("Preview closed", "AbortError");
++        this.batchPendingChunks.forEach((request) => request.reject(error));
++        this.batchPendingChunks.clear();
++        this._batchFinishReject?.(error);
++        this.batchFinishResolve = null;
++        this._batchFinishReject = null;
+         // Reject any pending requests before destroying workers
+         this.pendingRequests.forEach((request, chunkId) => {
+             request.reject(new Error(`Worker terminated before processing chunk ${chunkId}`));
+diff --git a/node_modules/schematic-renderer/dist/managers/RenderManager.d.ts b/node_modules/schematic-renderer/dist/managers/RenderManager.d.ts
+index 77d87dd..c6ac512 100644
+--- a/node_modules/schematic-renderer/dist/managers/RenderManager.d.ts
++++ b/node_modules/schematic-renderer/dist/managers/RenderManager.d.ts
+@@ -53,6 +53,7 @@ export declare class RenderManager {
+      * the scene lighting to compensate for the lack of environment maps.
+      */
+     private setupWebGPUEnvironment;
++    private getPixelRatio;
+     private setInitialSize;
+     /**
+      * Initialize WebGPU Renderer
+diff --git a/node_modules/schematic-renderer/dist/managers/RenderManager.js b/node_modules/schematic-renderer/dist/managers/RenderManager.js
+index ef38497..fdbaa47 100644
+--- a/node_modules/schematic-renderer/dist/managers/RenderManager.js
++++ b/node_modules/schematic-renderer/dist/managers/RenderManager.js
+@@ -373,6 +373,10 @@ export class RenderManager {
+         else {
+             await this.initWebGLRenderer();
+         }
++        if (this.disposed) {
++            this.dispose();
++            return;
++        }
+         this.setupEventListeners();
+         this.updateCanvasSize();
+         // HDRI loading uses ShaderMaterials internally (PMREMGenerator, WebGLCubeRenderTarget)
+@@ -471,6 +475,9 @@ export class RenderManager {
+         scene.add(backLight);
+         console.log("[RenderManager] WebGPU environment lighting configured");
+     }
++    getPixelRatio() {
++        return Math.min(window.devicePixelRatio || 1, this.schematicRenderer.options.rendererOptions?.maxPixelRatio ?? Infinity);
++    }
+     setInitialSize() {
+         const canvas = this.schematicRenderer.canvas;
+         const parent = canvas.parentElement;
+@@ -483,8 +490,9 @@ export class RenderManager {
+         const height = rect.height;
+         canvas.style.width = `${width}px`;
+         canvas.style.height = `${height}px`;
+-        canvas.width = width * window.devicePixelRatio;
+-        canvas.height = height * window.devicePixelRatio;
++        const pixelRatio = this.getPixelRatio();
++        canvas.width = width * pixelRatio;
++        canvas.height = height * pixelRatio;
+         this.initialSizeSet = true;
+     }
+     /**
+@@ -505,7 +513,7 @@ export class RenderManager {
+         }
+         this.renderer = new WebGPURenderer({
+             canvas: this.schematicRenderer.canvas,
+-            antialias: true,
++            antialias: this.schematicRenderer.options.rendererOptions?.antialias ?? true,
+             powerPreference: "high-performance",
+         });
+         // WebGPU requires async initialization
+@@ -518,7 +526,7 @@ export class RenderManager {
+                 this.renderer.setSize(width, height, false);
+             }
+         }
+-        this.renderer.setPixelRatio(window.devicePixelRatio);
++        this.renderer.setPixelRatio(this.getPixelRatio());
+         // Initialize Inspector if available
+         if (Inspector && this.schematicRenderer.options.debugOptions?.enableInspector) {
+             try {
+@@ -546,9 +554,9 @@ export class RenderManager {
+         this.renderer = new THREE.WebGLRenderer({
+             canvas: this.schematicRenderer.canvas,
+             alpha: true,
+-            antialias: true,
++            antialias: this.schematicRenderer.options.rendererOptions?.antialias ?? true,
+             powerPreference: "high-performance",
+-            preserveDrawingBuffer: true,
++            preserveDrawingBuffer: this.schematicRenderer.options.rendererOptions?.preserveDrawingBuffer ?? true,
+         });
+         if (this.initialSizeSet) {
+             const parent = this.schematicRenderer.canvas.parentElement;
+@@ -559,7 +567,7 @@ export class RenderManager {
+             }
+         }
+         this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+-        this.renderer.setPixelRatio(window.devicePixelRatio);
++        this.renderer.setPixelRatio(this.getPixelRatio());
+         // this.renderer.resetState();
+         await this.initComposer();
+         this.initDefaultPasses(this.schematicRenderer.options);
+@@ -794,7 +802,7 @@ export class RenderManager {
+         }
+     }
+     setupEventListeners() {
+-        window.addEventListener("resize", () => {
++        this.handleWindowResize = () => {
+             if (this.resizeTimeout) {
+                 window.cancelAnimationFrame(this.resizeTimeout);
+             }
+@@ -802,7 +810,8 @@ export class RenderManager {
+                 this.updateCanvasSize();
+                 this.resizeTimeout = null;
+             });
+-        });
++        };
++        window.addEventListener("resize", this.handleWindowResize);
+     }
+     updateCanvasSize() {
+         const canvas = this.schematicRenderer.canvas;
+@@ -814,6 +823,8 @@ export class RenderManager {
+         canvas.style.width = `${width}px`;
+         canvas.style.height = `${height}px`;
+         if (!this.contextLost) {
++            const pixelRatio = this.getPixelRatio();
++            if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
+             this.renderer.setSize(width, height, false);
+             if (this.composer) {
+                 this.composer.setSize(width, height);
+@@ -1058,10 +1069,10 @@ export class RenderManager {
+             window.cancelAnimationFrame(this.resizeTimeout);
+             this.resizeTimeout = null;
+         }
+-        window.removeEventListener("resize", this.updateCanvasSize);
+-        const canvas = this.renderer.domElement;
+-        canvas.removeEventListener("webglcontextlost", this.handleContextLost);
+-        canvas.removeEventListener("webglcontextrestored", this.handleContextRestored);
++        window.removeEventListener("resize", this.handleWindowResize);
++        const canvas = this.renderer?.domElement;
++        canvas?.removeEventListener("webglcontextlost", this.handleContextLost);
++        canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
+         this.passes.forEach((pass) => {
+             if (pass.dispose)
+                 pass.dispose();
+@@ -1080,7 +1091,7 @@ export class RenderManager {
+             // Inspector cleanup if needed
+             this.inspector = null;
+         }
+-        this.renderer.dispose();
++        this.renderer?.dispose();
+     }
+     // ===== ALPHA MODE API =====
+     /**
+diff --git a/node_modules/schematic-renderer/dist/managers/SchematicManager.js b/node_modules/schematic-renderer/dist/managers/SchematicManager.js
+index acb5856..5cd0cc2 100644
+--- a/node_modules/schematic-renderer/dist/managers/SchematicManager.js
++++ b/node_modules/schematic-renderer/dist/managers/SchematicManager.js
+@@ -315,7 +315,9 @@ export class SchematicManager {
+             // Remove from map first to prevent any new operations on this schematic
+             this.schematics.delete(name);
+             // Get meshes - if this fails, at least the schematic is removed from the map
+-            const meshes = await schematicObject.getMeshes();
++            clearTimeout(schematicObject._propertyWatcherTimer);
++            schematicObject._propertyWatcherTimer = null;
++            const meshes = await schematicObject.getMeshes().catch(() => []);
+             console.log("Before removal - scene children:", this.sceneManager.scene.children.length);
+             console.log("Meshes to remove:", meshes.length);
+             // Use the enhanced disposal method for comprehensive cleanup
+diff --git a/node_modules/schematic-renderer/dist/managers/SchematicObject.js b/node_modules/schematic-renderer/dist/managers/SchematicObject.js
+index 3b817d2..3f2ec5c 100644
+--- a/node_modules/schematic-renderer/dist/managers/SchematicObject.js
++++ b/node_modules/schematic-renderer/dist/managers/SchematicObject.js
+@@ -636,6 +636,16 @@ export class SchematicObject extends EventEmitter {
+             return;
+         }
+         const { meshes, chunkMap } = await this.buildSchematicMeshes(this, this.chunkDimensions);
++        if (this.schematicRenderer.isDisposed) {
++            for (const mesh of meshes) {
++                mesh.traverse((object) => {
++                    object.geometry?.dispose();
++                    const materials = Array.isArray(object.material) ? object.material : [object.material];
++                    materials.forEach((material) => material?.dispose());
++                });
++            }
++            return;
++        }
+         this.chunkMeshes = chunkMap;
+         // Apply properties to all objects
+         this.applyPropertiesToObjects(meshes);
+@@ -656,6 +666,7 @@ export class SchematicObject extends EventEmitter {
+     }
+     // Track chunk building progress
+     reportBuildProgress(message, progress, totalChunks, completedChunks) {
++        if (this.schematicRenderer.isDisposed) return;
+         // Only show progress if enabled and UI manager exists
+         if (this.schematicRenderer.options.enableProgressBar && this.schematicRenderer.uiManager) {
+             // Format detailed progress message if chunks are provided
+@@ -1123,6 +1134,7 @@ export class SchematicObject extends EventEmitter {
+         // Each mesh addition triggers GPU buffer upload, so we spread them out
+         const MESHES_PER_FRAME = 2; // Add 2 meshes per frame
+         for (let i = 0; i < batchedMeshes.length; i += MESHES_PER_FRAME) {
++            if (this.schematicRenderer.isDisposed) break;
+             const batch = batchedMeshes.slice(i, i + MESHES_PER_FRAME);
+             for (const mesh of batch) {
+                 this.group.add(mesh);
+@@ -1142,6 +1154,7 @@ export class SchematicObject extends EventEmitter {
+         // Dispatch completion event
+         if (typeof window !== "undefined") {
+             setTimeout(() => {
++                if (this.schematicRenderer.isDisposed) return;
+                 window.dispatchEvent(new CustomEvent("schematicRenderComplete", {
+                     detail: {
+                         schematicId: this.id,
+diff --git a/node_modules/schematic-renderer/dist/managers/highlight/RegionInteractionHandler.js b/node_modules/schematic-renderer/dist/managers/highlight/RegionInteractionHandler.js
+index 3c70fd1..20896a0 100644
+--- a/node_modules/schematic-renderer/dist/managers/highlight/RegionInteractionHandler.js
++++ b/node_modules/schematic-renderer/dist/managers/highlight/RegionInteractionHandler.js
+@@ -65,9 +65,12 @@ export class RegionInteractionHandler {
+         this.renderer = renderer;
+         this.raycaster = new THREE.Raycaster();
+         this.mouse = new THREE.Vector2();
+-        this.renderer.canvas.addEventListener("mousemove", this.onMouseMove.bind(this));
+-        this.renderer.canvas.addEventListener("mousedown", this.onMouseDown.bind(this));
+-        window.addEventListener("mouseup", this.onMouseUp.bind(this)); // Window to catch release outside canvas
++        this.onMouseMove = this.onMouseMove.bind(this);
++        this.onMouseDown = this.onMouseDown.bind(this);
++        this.onMouseUp = this.onMouseUp.bind(this);
++        this.renderer.canvas.addEventListener("mousemove", this.onMouseMove);
++        this.renderer.canvas.addEventListener("mousedown", this.onMouseDown);
++        window.addEventListener("mouseup", this.onMouseUp); // Window to catch release outside canvas
+     }
+     updateMouse(event) {
+         const rect = this.renderer.canvas.getBoundingClientRect();
+@@ -264,6 +267,8 @@ export class RegionInteractionHandler {
+         }
+     }
+     dispose() {
+-        // cleanup listeners
++        this.renderer.canvas.removeEventListener("mousemove", this.onMouseMove);
++        this.renderer.canvas.removeEventListener("mousedown", this.onMouseDown);
++        window.removeEventListener("mouseup", this.onMouseUp);
+     }
+ }
+diff --git a/node_modules/schematic-renderer/dist/schematic-renderer.es.js b/node_modules/schematic-renderer/dist/schematic-renderer.es.js
+index 6264fcb..1a32dee 100644
+--- a/node_modules/schematic-renderer/dist/schematic-renderer.es.js
++++ b/node_modules/schematic-renderer/dist/schematic-renderer.es.js
+@@ -4242,6 +4242,7 @@ let __tla = (async () => {
+           console.log("[RenderManager] WebGPU not available, using WebGL"), await this.initWebGLRenderer();
+       else
+         await this.initWebGLRenderer();
++      if (this.disposed) { this.dispose(); return; }
+       this.setupEventListeners(), this.updateCanvasSize(), ((_a2 = this.schematicRenderer.options) == null ? void 0 : _a2.hdri) !== void 0 && this.schematicRenderer.options.hdri !== "" && (this._isWebGPU ? (console.warn("[RenderManager] HDRI backgrounds are not yet supported in WebGPU mode. Using solid color with enhanced lighting."), this.schematicRenderer.sceneManager.scene.background = new Q.Color(8900331), this.setupWebGPUEnvironment()) : this.setupHDRIBackground(this.schematicRenderer.options.hdri)), this.schematicRenderer.cameraManager.on("cameraChanged", (i) => {
+         this.handleCameraChange(i.newCamera);
+       });
+@@ -4277,6 +4278,9 @@ let __tla = (async () => {
+       const w = new Q.DirectionalLight(16777164, 0.4);
+       w.position.set(0, -10, -20), w.name = "webgpuBackLight", A.add(w), console.log("[RenderManager] WebGPU environment lighting configured");
+     }
++    getPixelRatio() {
++      return Math.min(window.devicePixelRatio || 1, this.schematicRenderer.options.rendererOptions?.maxPixelRatio ?? Infinity);
++    }
+     setInitialSize() {
+       const A = this.schematicRenderer.canvas, I = A.parentElement;
+       if (!I) {
+@@ -4284,7 +4288,8 @@ let __tla = (async () => {
+         return;
+       }
+       const C = I.getBoundingClientRect(), i = C.width, w = C.height;
+-      A.style.width = `${i}px`, A.style.height = `${w}px`, A.width = i * window.devicePixelRatio, A.height = w * window.devicePixelRatio, this.initialSizeSet = true;
++      const pixelRatio = this.getPixelRatio();
++      A.style.width = `${i}px`, A.style.height = `${w}px`, A.width = i * pixelRatio, A.height = w * pixelRatio, this.initialSizeSet = true;
+     }
+     async initWebGPURenderer() {
+       var _a2;
+@@ -4300,7 +4305,7 @@ let __tla = (async () => {
+       }
+       if (this.renderer = new KD({
+         canvas: this.schematicRenderer.canvas,
+-        antialias: true,
++        antialias: this.schematicRenderer.options.rendererOptions?.antialias ?? true,
+         powerPreference: "high-performance"
+       }), await this.renderer.init(), this.initialSizeSet) {
+         const I = this.schematicRenderer.canvas.parentElement;
+@@ -4309,7 +4314,7 @@ let __tla = (async () => {
+           this.renderer.setSize(C, i, false);
+         }
+       }
+-      if (this.renderer.setPixelRatio(window.devicePixelRatio), sl && ((_a2 = this.schematicRenderer.options.debugOptions) == null ? void 0 : _a2.enableInspector))
++      if (this.renderer.setPixelRatio(this.getPixelRatio()), sl && ((_a2 = this.schematicRenderer.options.debugOptions) == null ? void 0 : _a2.enableInspector))
+         try {
+           this.inspector = new sl(), this.inspector.setRenderer(this.renderer), console.log("[RenderManager] Three.js Inspector initialized");
+         } catch (I) {
+@@ -4321,9 +4326,9 @@ let __tla = (async () => {
+       if (this.renderer = new Q.WebGLRenderer({
+         canvas: this.schematicRenderer.canvas,
+         alpha: true,
+-        antialias: true,
++        antialias: this.schematicRenderer.options.rendererOptions?.antialias ?? true,
+         powerPreference: "high-performance",
+-        preserveDrawingBuffer: true
++        preserveDrawingBuffer: this.schematicRenderer.options.rendererOptions?.preserveDrawingBuffer ?? true
+       }), this.initialSizeSet) {
+         const A = this.schematicRenderer.canvas.parentElement;
+         if (A) {
+@@ -4331,7 +4336,7 @@ let __tla = (async () => {
+           this.renderer.setSize(I, C, false);
+         }
+       }
+-      this.pmremGenerator = new Q.PMREMGenerator(this.renderer), this.renderer.setPixelRatio(window.devicePixelRatio), await this.initComposer(), this.initDefaultPasses(this.schematicRenderer.options);
++      this.pmremGenerator = new Q.PMREMGenerator(this.renderer), this.renderer.setPixelRatio(this.getPixelRatio()), await this.initComposer(), this.initDefaultPasses(this.schematicRenderer.options);
+     }
+     async initComposer() {
+       if (this._isWebGPU)
+@@ -4436,11 +4441,12 @@ let __tla = (async () => {
+         this.composer = null;
+     }
+     setupEventListeners() {
+-      window.addEventListener("resize", () => {
++      this.handleWindowResize = () => {
+         this.resizeTimeout && window.cancelAnimationFrame(this.resizeTimeout), this.resizeTimeout = window.requestAnimationFrame(() => {
+           this.updateCanvasSize(), this.resizeTimeout = null;
+         });
+-      });
++      };
++      window.addEventListener("resize", this.handleWindowResize);
+     }
+     updateCanvasSize() {
+       const A = this.schematicRenderer.canvas, I = A.parentElement;
+@@ -4448,6 +4454,8 @@ let __tla = (async () => {
+         return;
+       const C = I.clientWidth, i = I.clientHeight;
+       if (A.style.width = `${C}px`, A.style.height = `${i}px`, !this.contextLost) {
++        const pixelRatio = this.getPixelRatio();
++        if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
+         this.renderer.setSize(C, i, false), this.composer && this.composer.setSize(C, i);
+         const w = this.schematicRenderer.cameraManager.activeCamera.camera;
+         w.aspect = C / i, w.updateProjectionMatrix();
+@@ -4589,11 +4597,11 @@ let __tla = (async () => {
+       return this.passes.get(A);
+     }
+     dispose() {
+-      this.disposed = true, this.contextLost = true, this.resizeTimeout !== null && (window.cancelAnimationFrame(this.resizeTimeout), this.resizeTimeout = null), window.removeEventListener("resize", this.updateCanvasSize);
+-      const A = this.renderer.domElement;
+-      A.removeEventListener("webglcontextlost", this.handleContextLost), A.removeEventListener("webglcontextrestored", this.handleContextRestored), this.passes.forEach((I) => {
++      this.disposed = true, this.contextLost = true, this.resizeTimeout !== null && (window.cancelAnimationFrame(this.resizeTimeout), this.resizeTimeout = null), window.removeEventListener("resize", this.handleWindowResize);
++      const A = this.renderer?.domElement;
++      A?.removeEventListener("webglcontextlost", this.handleContextLost), A?.removeEventListener("webglcontextrestored", this.handleContextRestored), this.passes.forEach((I) => {
+         I.dispose && I.dispose();
+-      }), this.passes.clear(), this.composer && this.composer.dispose(), this.pmremGenerator && !this.isPMREMGeneratorDisposed() && this.pmremGenerator.dispose(), this.currentEnvMap && this.currentEnvMap.dispose(), this.inspector && (this.inspector = null), this.renderer.dispose();
++      }), this.passes.clear(), this.composer && this.composer.dispose(), this.pmremGenerator && !this.isPMREMGeneratorDisposed() && this.pmremGenerator.dispose(), this.currentEnvMap && this.currentEnvMap.dispose(), this.inspector && (this.inspector = null), this.renderer?.dispose();
+     }
+     async setAlphaMode(A) {
+       if (this._alphaMode !== A)
+@@ -7050,11 +7058,22 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       if (!this.visible)
+         return;
+       const { meshes: A, chunkMap: I } = await this.buildSchematicMeshes(this, this.chunkDimensions);
++      if (this.schematicRenderer.isDisposed) {
++        for (const mesh of A) {
++          mesh.traverse((object) => {
++            object.geometry?.dispose();
++            const materials = Array.isArray(object.material) ? object.material : [object.material];
++            materials.forEach((material) => material?.dispose());
++          });
++        }
++        return;
++      }
+       this.chunkMeshes = I, this.applyPropertiesToObjects(A), A.forEach((C) => {
+         this.group.add(C);
+       }), this.updateTransform(), this.group.visible = this.visible, this.meshes = A, this.group.updateMatrixWorld(true), this.group.updateWorldMatrix(true, true), this.sceneManager.schematicRenderer.options.showRenderingBoundsHelper && this.createRenderingBoundsHelper(), (_b3 = (_a2 = this.sceneManager.schematicRenderer.options.callbacks) == null ? void 0 : _a2.onSchematicRendered) == null ? void 0 : _b3.call(_a2, this.name);
+     }
+     reportBuildProgress(A, I, C, i) {
++      if (this.schematicRenderer.isDisposed) return;
+       if (this.schematicRenderer.options.enableProgressBar && this.schematicRenderer.uiManager) {
+         let w = A;
+         C !== void 0 && i !== void 0 && (w = `${A} (${i}/${C} chunks)`), this.schematicRenderer.uiManager.isProgressBarVisible() || this.schematicRenderer.uiManager.showProgressBar("Building Schematic"), this.schematicRenderer.uiManager.updateProgress(I, w), I >= 1 && this.schematicRenderer.uiManager.hideProgressBar();
+@@ -7357,6 +7376,7 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       aA.endOperation("Process All Chunks"), this.reportBuildProgress("Adding batched meshes to scene...", 0.95, l, D);
+       const g = 2;
+       for (let s = 0; s < V.length; s += g) {
++        if (this.schematicRenderer.isDisposed) break;
+         const W = V.slice(s, s + g);
+         for (const d of W)
+           this.group.add(d);
+@@ -7365,6 +7385,7 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       this.group.updateMatrixWorld(true);
+       const N = performance.now() - C;
+       return this.reportBuildProgress("Build complete!", 1, l, D), typeof window < "u" && setTimeout(() => {
++        if (this.schematicRenderer.isDisposed) return;
+         window.dispatchEvent(new CustomEvent("schematicRenderComplete", {
+           detail: {
+             schematicId: this.id,
+@@ -8874,7 +8895,9 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       const C = gI.monitorMemory();
+       try {
+         this.schematicRenderer.regionManager && this.schematicRenderer.regionManager.removeDefinitionRegions(A), this.schematics.delete(A);
+-        const i = await I.getMeshes();
++        clearTimeout(I._propertyWatcherTimer);
++        I._propertyWatcherTimer = null;
++        const i = await I.getMeshes().catch(() => []);
+         console.log("Before removal - scene children:", this.sceneManager.scene.children.length), console.log("Meshes to remove:", i.length), wV(I.group), I.group.parent && I.group.parent.remove(I.group), this.sceneManager.scene.remove(I.group), I.group.userData = {}, this.eventEmitter.emit("schematicRemoved", {
+           id: A
+         }), Zg();
+@@ -10070,11 +10093,18 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       return this.useGPUCompute && this.computeMeshBuilder !== null;
+     }
+     initializeWorkers() {
++      if (this.schematicRenderer.isDisposed) return;
+       if (!(this.workers.length > 0)) {
+         this.sharedMemoryPool = bn(), this.useSharedMemory = this.sharedMemoryPool.usingSharedMemory();
+         for (let A = 0; A < this.maxWorkers; A++) {
+           const I = this.useWasmMeshBuilder ? new sn() : new Nn();
+-          I.onmessage = (C) => this.handleWorkerMessage(I, C), this.workers.push(I), this.freeWorkers.push(I);
++          I.onmessage = (C) => this.handleWorkerMessage(I, C);
++          I.onerror = (event) => {
++            event.preventDefault();
++            this.handleWorkerError(new Error(event.message || "Mesh worker failed"));
++          };
++          I.addEventListener("messageerror", () => this.handleWorkerError(new Error("Could not read mesh worker response.")));
++          this.workers.push(I), this.freeWorkers.push(I);
+         }
+       }
+     }
+@@ -10104,6 +10134,18 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+         chunkCount: 0
+       };
+     }
++    handleWorkerError(error) {
++        if (this.schematicRenderer.isDisposed) return;
++        const failure = error instanceof Error ? error : new Error(String(error || "Mesh worker failed"));
++        this.workerError = failure;
++        this.pendingRequests.forEach((request) => request.reject(failure));
++        this.pendingRequests.clear();
++        this.batchPendingChunks.forEach((request) => request.reject(failure));
++        this.batchPendingChunks.clear();
++        this._batchFinishReject?.(failure);
++        this.batchFinishResolve = null;
++        this._batchFinishReject = null;
++    }
+     handleWorkerMessage(A, I) {
+       const { type: C, chunkId: i, error: w, timings: Z, ...l } = I.data;
+       if (C === "chunkBuilt") {
+@@ -10118,12 +10160,7 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+         j && (j.resolve(), this.batchPendingChunks.delete(i), this.returnWorker(A));
+       } else if (C === "batchFinished")
+         this.batchFinishResolve && (this.batchFinishResolve(l), this.batchFinishResolve = null, this._batchFinishReject = null);
+-      else if (C === "error")
+-        if (i) {
+-          const j = this.pendingRequests.get(i);
+-          j && (j.reject(new Error(w)), this.pendingRequests.delete(i), this.returnWorker(A));
+-        } else
+-          console.error("[WorldMeshBuilder] Worker error:", w);
++      else if (C === "error") this.handleWorkerError(w);
+     }
+     returnWorker(A) {
+       this.workers.includes(A) && (this.workerQueue.length > 0 ? this.workerQueue.shift()(A) : this.freeWorkers.push(A));
+@@ -10189,6 +10226,7 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       }), this.paletteCache = null);
+     }
+     async precomputePaletteGeometries(A) {
++      if (this.workerError) throw this.workerError;
+       var _a2, _b3;
+       if (aA.startOperation("precomputePaletteGeometries"), ((_a2 = this.paletteCache) == null ? void 0 : _a2.isReady) && this.paletteCache.palette.length === A.length) {
+         const V = A.length === 0 || A[0].name === this.paletteCache.palette[0].name && JSON.stringify(A[0].properties) === JSON.stringify(this.paletteCache.palette[0].properties), g = A.length - 1, N = A.length === 0 || A[g].name === this.paletteCache.palette[g].name && JSON.stringify(A[g].properties) === JSON.stringify(this.paletteCache.palette[g].properties);
+@@ -10201,10 +10239,13 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       const I = new Array(A.length), C = /* @__PURE__ */ new Map(), i = [], w = [], Z = 8;
+       let l = 0;
+       const j = [], D = async (V) => {
++        if (this.schematicRenderer.isDisposed) return;
+         var _a3, _b4, _c3;
+         const g = A[V], N = this.createBlockStringFromPaletteEntry(g), s = "plains";
+         try {
+-          const W = await this.cubane.getBlockMesh(N, s, true), d = W ? this.extractAllMeshData(W) : this.extractAllMeshData(this.createFallbackObject3D(N)), n = [], c = [];
++          const W = await this.cubane.getBlockMesh(N, s, true);
++          if (this.schematicRenderer.isDisposed) return;
++          const d = W ? this.extractAllMeshData(W) : this.extractAllMeshData(this.createFallbackObject3D(N)), n = [], c = [];
+           for (const { geometry: z, material: P } of d) {
+             if (z.attributes.position.count === 0)
+               continue;
+@@ -10257,6 +10298,16 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+         else if (l >= A.length)
+           break;
+       }
++      if (this.schematicRenderer.isDisposed) {
++        for (const blockData of I) {
++          for (const group of blockData?.materialGroups ?? []) {
++            group.baseGeometry?.dispose();
++            oI.releaseMaterial(group.material);
++          }
++        }
++        this.cubane.dispose();
++        throw new DOMException("Preview closed", "AbortError");
++      }
+       this.paletteCache = {
+         palette: A,
+         blockData: I,
+@@ -10275,6 +10326,8 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       });
+     }
+     async processChunksBatched(A, I) {
++      if (this.workerError) throw this.workerError;
++      if (this.schematicRenderer.isDisposed) throw new DOMException("Preview closed", "AbortError");
+       var _a2;
+       if (!((_a2 = this.paletteCache) == null ? void 0 : _a2.isReady))
+         throw new Error("Palette cache not ready. Call precomputePaletteGeometries() first.");
+@@ -10823,6 +10876,12 @@ Supported formats: ${j}`), await ((_e = (_d = this.options.callbacks) == null ?
+       console.log(`\u2728 Instanced schematic rendering completed in ${Z.toFixed(2)}ms`), console.log(`   Rendered ${w.length} blocks using instanced meshes`);
+     }
+     dispose() {
++      const error = new DOMException("Preview closed", "AbortError");
++      this.batchPendingChunks.forEach((request) => request.reject(error));
++      this.batchPendingChunks.clear();
++      this._batchFinishReject?.(error);
++      this.batchFinishResolve = null;
++      this._batchFinishReject = null;
+       this.pendingRequests.forEach((A, I) => {
+         A.reject(new Error(`Worker terminated before processing chunk ${I}`));
+       }), this.pendingRequests.clear(), this.workerQueue = [], this.paletteCache && (this.paletteCache.blockData.forEach((A) => {
+@@ -30871,7 +30930,7 @@ function print() { __p += __j.call(arguments, '') }
+       __publicField(this, "dragPlane", new Q.Plane());
+       __publicField(this, "originalHandleColor", 65280);
+       __publicField(this, "hoverHandleColor", 16776960);
+-      this.renderer = A, this.raycaster = new Q.Raycaster(), this.mouse = new Q.Vector2(), this.renderer.canvas.addEventListener("mousemove", this.onMouseMove.bind(this)), this.renderer.canvas.addEventListener("mousedown", this.onMouseDown.bind(this)), window.addEventListener("mouseup", this.onMouseUp.bind(this));
++      this.renderer = A, this.raycaster = new Q.Raycaster(), this.mouse = new Q.Vector2(), this.onMouseMove = this.onMouseMove.bind(this), this.onMouseDown = this.onMouseDown.bind(this), this.onMouseUp = this.onMouseUp.bind(this), this.renderer.canvas.addEventListener("mousemove", this.onMouseMove), this.renderer.canvas.addEventListener("mousedown", this.onMouseDown), window.addEventListener("mouseup", this.onMouseUp);
+     }
+     updateMouse(A) {
+       const I = this.renderer.canvas.getBoundingClientRect();
+@@ -30952,6 +31011,9 @@ function print() { __p += __j.call(arguments, '') }
+       }
+     }
+     dispose() {
++      this.renderer.canvas.removeEventListener("mousemove", this.onMouseMove);
++      this.renderer.canvas.removeEventListener("mousedown", this.onMouseDown);
++      window.removeEventListener("mouseup", this.onMouseUp);
+     }
+   }
+   Gl = (_c2 = class {
+@@ -31008,7 +31070,8 @@ function print() { __p += __j.call(arguments, '') }
+       var _a2;
+       this.canvas = A, this.options = Cc.merge({}, Ic, i), this.targetFPS = this.options.targetFPS ?? 60, this.idleFPS = this.options.idleFPS ?? 1, this.enableAdaptiveFPS = this.options.enableAdaptiveFPS ?? true, this.idleThreshold = this.options.idleThreshold ?? 100, this.frameInterval = this.targetFPS > 0 ? 1e3 / this.targetFPS : 0, this.clock = new Q.Clock(), this.materialMap = /* @__PURE__ */ new Map(), this.eventEmitter = new TC.EventEmitter(), this.canvas.schematicRenderer = this, this.sceneManager = new nW(this), this.uiManager = new ic(this), this.cameraManager = new yI(this, i.cameraOptions), this.keyboardControls = new NR(this.cameraManager.activeCamera.camera, this.canvas, i.keyboardControlsOptions), this.sceneManager.updateHelpers(), this.eventEmitter.emit("sceneReady"), this.resourcePackManager = new Tn(this.options.resourcePackOptions), this.packs = new Xn(this.resourcePackManager), this.setupResourcePackCallbacks(), ((_a2 = this.options.sidebarOptions) == null ? void 0 : _a2.enabled) !== false && (this.sidebar = new vn(this, this.options.sidebarOptions)), this.state = {
+         cameraPosition: new Q.Vector3()
+-      }, this.options.enableProgressBar && this.uiManager && (this.uiManager.showProgressBar("Initializing renderer..."), this.uiManager.updateProgress(0.1)), this.cubane = new Bg(), this.bindPointerEvents(), this.initialize(I, C);
++      }, this.options.enableProgressBar && this.uiManager && (this.uiManager.showProgressBar("Initializing renderer..."), this.uiManager.updateProgress(0.1)), this.cubane = new Bg(), this.bindPointerEvents(), this.initializationPromise = this.initialize(I, C);
++      void this.initializationPromise.catch(() => {});
+     }
+     updateCameraPosition() {
+       this.state.cameraPosition.copy(this.cameraManager.activeCamera.position);
+@@ -31036,31 +31099,99 @@ function print() { __p += __j.call(arguments, '') }
+     toggleInspector() {
+       return this.inspectorManager ? (this.inspectorManager.toggle(), this.inspectorManager.visible) : (this.enableInspector(), true);
+     }
+-    async initialize(A, I) {
+-      var _a2, _b3, _c3, _d, _e, _f, _g2, _h;
+-      try {
+-        const C = (w, Z) => {
+-          this.options.enableProgressBar && this.uiManager && this.uiManager.updateProgress(Z, w);
+-        };
+-        C("Loading WebAssembly module...", 0.15), Gl.isNucleationInitialized || (await hQ(), Gl.isNucleationInitialized = true), C("Initializing resource packs...", 0.3), await this.initializeResourcePacks(I), C("Setting up renderer components...", 0.6), this.worldMeshBuilder = new eI(this, this.cubane), ((_a2 = this.options.wasmMeshBuilderOptions) == null ? void 0 : _a2.greedyMeshingEnabled) && this.worldMeshBuilder.setGreedyMeshing(true);
+-        const i = {
+-          singleSchematicMode: this.options.singleSchematicMode,
+-          callbacks: {
+-            onSchematicFileLoaded: (_c3 = (_b3 = this.options) == null ? void 0 : _b3.callbacks) == null ? void 0 : _c3.onSchematicFileLoaded,
+-            onSchematicFileLoadFailure: (_e = (_d = this.options) == null ? void 0 : _d.callbacks) == null ? void 0 : _e.onSchematicFileLoadFailure
+-          }
+-        };
+-        this.schematicManager = new Vn(this, i), this.renderManager = new RW(this), await this.renderManager.initialize(), this.renderManager.isWebGPU ? console.log("%c[SchematicRenderer] Using WebGPU Renderer", "color: #4caf50; font-weight: bold") : console.log("[SchematicRenderer] Using WebGL Renderer"), this.highlightManager = new mn(this), this.insignManager = new fl(this), this.insignIoManager = new gc(this), this.regionManager = new LR(this), this.regionInteractionHandler = new QR(this), this.overlayManager = new Vc(this), this.options.enableGizmos && (this.gizmoManager = new Ac(this)), Object.keys(A).length > 0 && (C("Loading initial schematics...", 0.75), await this.schematicManager.loadSchematics(A)), C("Finalizing setup...", 0.9), this.schematicManager.isEmpty() || this.cameraManager.focusOnSchematics({
+-          animationDuration: 0
+-        }), this.initializeInteractionComponents(), C("Ready", 1), this.animate(), ((_f = this.options.debugOptions) == null ? void 0 : _f.enableInspector) && (this.inspectorManager = new Xg(this, this.options.debugOptions)), (_h = (_g2 = this.options.callbacks) == null ? void 0 : _g2.onRendererInitialized) == null ? void 0 : _h.call(_g2, this), this.canvas.dispatchEvent(new CustomEvent("rendererInitialized")), setTimeout(() => {
+-          this.options.enableProgressBar && this.uiManager && this.uiManager.hideProgressBar();
+-        }, 500);
+-      } catch (C) {
+-        console.error("Failed to initialize SchematicRenderer:", C), this.options.enableProgressBar && this.uiManager && (this.uiManager.updateProgress(1, "Initialization failed"), setTimeout(() => {
+-          var _a3;
+-          return (_a3 = this.uiManager) == null ? void 0 : _a3.hideProgressBar();
+-        }, 2e3)), console.error(C);
+-      }
++    async initialize(schematicData, defaultResourcePacks) {
++        try {
++            // Update progress bar for each initialization step
++            const showProgress = (message, progress) => {
++                if (this.options.enableProgressBar && this.uiManager) {
++                    this.uiManager.updateProgress(progress, message);
++                }
++            };
++            // Step 1: Initialize WebAssembly module
++            showProgress("Loading WebAssembly module...", 0.15);
++            // Wasm is already initialized at module level
++            if (!Gl.isNucleationInitialized) {
++                await hQ();
++                Gl.isNucleationInitialized = true;
++            }
++            if (this.isDisposed) return;
++            // Step 2: Initialize resource packs
++            showProgress("Initializing resource packs...", 0.3);
++            await this.initializeResourcePacks(defaultResourcePacks);
++            if (this.isDisposed) return;
++            // Step 4: Initialize builders and managers
++            showProgress("Setting up renderer components...", 0.6);
++            this.worldMeshBuilder = new eI(this, this.cubane);
++            // Enable greedy meshing if configured
++            if (this.options.wasmMeshBuilderOptions?.greedyMeshingEnabled) {
++                this.worldMeshBuilder.setGreedyMeshing(true);
++            }
++            const schematicManagerOptions = {
++                singleSchematicMode: this.options.singleSchematicMode,
++                callbacks: {
++                    onSchematicFileLoaded: this.options?.callbacks?.onSchematicFileLoaded,
++                    onSchematicFileLoadFailure: this.options?.callbacks?.onSchematicFileLoadFailure,
++                },
++            };
++            this.schematicManager = new Vn(this, schematicManagerOptions);
++            // Initialize RenderManager (async for WebGPU support)
++            this.renderManager = new RW(this);
++            await this.renderManager.initialize();
++            if (this.isDisposed) return;
++            // Log renderer type
++            if (this.renderManager.isWebGPU) {
++                console.log("%c[SchematicRenderer] Using WebGPU Renderer", "color: #4caf50; font-weight: bold");
++            }
++            else {
++                console.log("[SchematicRenderer] Using WebGL Renderer");
++            }
++            this.highlightManager = new mn(this);
++            this.insignManager = new fl(this);
++            this.insignIoManager = new gc(this);
++            this.regionManager = new LR(this);
++            this.regionInteractionHandler = new QR(this);
++            this.overlayManager = new Vc(this);
++            // Initialize optional components
++            if (this.options.enableGizmos) {
++                this.gizmoManager = new Ac(this);
++            }
++            // Step 5: Load initial schematics if provided
++            if (Object.keys(schematicData).length > 0) {
++                showProgress("Loading initial schematics...", 0.75);
++                await this.schematicManager.loadSchematics(schematicData);
++            }
++            if (this.isDisposed) return;
++            // Step 6: Setup camera and interaction
++            showProgress("Finalizing setup...", 0.9);
++            // Use the improved focusOnSchematics for better auto-framing
++            if (!this.schematicManager.isEmpty()) {
++                this.cameraManager.focusOnSchematics({ animationDuration: 0 });
++            }
++            this.initializeInteractionComponents();
++            // Initialization complete
++            showProgress("Ready", 1.0);
++            // Start rendering
++            this.animate();
++            // Initialize inspector if enabled
++            if (this.options.debugOptions?.enableInspector) {
++                this.inspectorManager = new Xg(this, this.options.debugOptions);
++            }
++            // Trigger callbacks and events
++            this.options.callbacks?.onRendererInitialized?.(this);
++            this.canvas.dispatchEvent(new CustomEvent("rendererInitialized"));
++            // Hide progress bar after a short delay to show completion state
++            this.initializationProgressTimeout = setTimeout(() => {
++                if (!this.isDisposed && this.options.enableProgressBar && this.uiManager) {
++                    this.uiManager.hideProgressBar();
++                }
++            }, 500);
++        }
++        catch (error) {
++            if (this.isDisposed) return;
++            console.error("Failed to initialize SchematicRenderer:", error);
++            this.dispose();
++            throw error;
++        }
+     }
+     initializeInteractionComponents() {
+       var _a2, _b3, _c3, _d, _e, _f, _g2, _h, _i2, _j, _k, _l, _m, _n2, _o;
+@@ -31159,36 +31290,62 @@ function print() { __p += __j.call(arguments, '') }
+         console.log("[SchematicRenderer] Atlas rebuild callback invoked - forcing reload"), await this.reloadResourcePacksIntoCubane(true);
+       });
+     }
+-    async reloadResourcePacksIntoCubane(A = false) {
+-      var _a2, _b3;
+-      if (this.cubane)
++    async reloadResourcePacksIntoCubane(force = false) {
++        if (this.isDisposed || !this.cubane)
++            return;
+         try {
+-          const I = this.resourcePackManager.getEnabledPacksWithBlobs();
+-          if (!A) {
+-            const i = ((_b3 = (_a2 = this.cubane).getPackCount) == null ? void 0 : _b3.call(_a2)) ?? 0;
+-            if (i > 0 && i >= I.length) {
+-              console.log(`[SchematicRenderer] Cubane already has ${i} pack(s) loaded, skipping reload`);
+-              return;
++            const enabledPacks = this.resourcePackManager.getEnabledPacksWithBlobs();
++            // Only skip on initial load (not forced) if Cubane already has the same number of packs
++            if (!force) {
++                const cubanePackCount = this.cubane.getPackCount?.() ?? 0;
++                if (cubanePackCount > 0 && cubanePackCount >= enabledPacks.length) {
++                    console.log(`[SchematicRenderer] Cubane already has ${cubanePackCount} pack(s) loaded, skipping reload`);
++                    return;
++                }
+             }
+-          }
+-          const C = [
+-            ...I
+-          ].reverse();
+-          console.log(`[SchematicRenderer] Reloading ${C.length} resource pack(s) into Cubane...`), this.cubane.beginPackBatchUpdate();
+-          try {
+-            await this.cubane.removeAllPacks();
+-            for (const i of C)
+-              try {
+-                await this.cubane.loadResourcePack(i.blob), console.log(`  \u2713 Loaded: ${i.name}`);
+-              } catch (w) {
+-                console.error(`  \u2717 Failed to load pack ${i.name}:`, w);
+-              }
+-          } finally {
+-            await this.cubane.endPackBatchUpdate();
+-          }
+-          oI.clear(), this.worldMeshBuilder && this.worldMeshBuilder.invalidateCache(), await this.rebuildAllSchematics(), this.eventEmitter.emit("resourcePacksReloaded"), console.log("Resource pack reload complete");
+-        } catch (I) {
+-          console.error("Failed to reload resource packs into Cubane:", I);
++            // IMPORTANT: In Cubane/Minecraft, packs loaded LAST override earlier packs.
++            // Our priority system: lower number = higher priority = should override others.
++            // So we need to REVERSE the order: load low-priority packs first, high-priority last.
++            const packsToLoad = [...enabledPacks].reverse();
++            console.log(`[SchematicRenderer] Reloading ${packsToLoad.length} resource pack(s) into Cubane...`);
++            // Use batch mode to clear and reload all packs at once (single atlas rebuild at end)
++            this.cubane.beginPackBatchUpdate();
++            try {
++                // Clear existing packs first (important when packs are disabled)
++                await this.cubane.removeAllPacks();
++                if (this.isDisposed) return;
++                // Load enabled packs
++                for (const pack of packsToLoad) {
++                    try {
++                        await this.cubane.loadResourcePack(pack.blob);
++                        if (this.isDisposed) return;
++                        console.log(`  ✓ Loaded: ${pack.name}`);
++                    }
++                    catch (error) {
++                        console.error(`  ✗ Failed to load pack ${pack.name}:`, error);
++                    }
++                }
++            }
++            finally {
++                // End batch mode - this triggers a single atlas rebuild with all packs
++                if (!this.isDisposed) await this.cubane.endPackBatchUpdate();
++                if (this.isDisposed) this.cubane.dispose();
++            }
++            if (this.isDisposed) return;
++            // Clear oI cache so new textures are used
++            oI.clear();
++            // Invalidate WorldMeshBuilder cache so new textures are used
++            if (this.worldMeshBuilder) {
++                this.worldMeshBuilder.invalidateCache();
++            }
++            // Rebuild all loaded schematics with new textures
++            await this.rebuildAllSchematics();
++            // Trigger event for external listeners
++            this.eventEmitter.emit("resourcePacksReloaded");
++            console.log("Resource pack reload complete");
++        }
++        catch (error) {
++            console.error("Failed to reload resource packs into Cubane:", error);
+         }
+     }
+     async rebuildAllSchematics() {
+@@ -31212,37 +31369,49 @@ function print() { __p += __j.call(arguments, '') }
+         }
+       }), console.log("Schematic rebuild complete");
+     }
+-    async initializeResourcePacks(A) {
+-      var _a2, _b3;
+-      await this.resourcePackManager.initPromise;
+-      const I = ((_b3 = (_a2 = this.cubane).getPackCount) == null ? void 0 : _b3.call(_a2)) ?? 0;
+-      if (I > 0) {
+-        console.log(`[SchematicRenderer] Cubane already has ${I} pack(s) from auto-restore, skipping initial pack loading`);
+-        return;
+-      }
+-      const C = await this.resourcePackManager.getResourcePackBlobs(A || {});
+-      if (C.length === 0) {
+-        console.log("[SchematicRenderer] No resource packs to load");
+-        return;
+-      }
+-      console.log(`[SchematicRenderer] Loading ${C.length} resource pack(s)...`), this.cubane.beginPackBatchUpdate();
+-      try {
+-        for (let i = 0; i < C.length; i++) {
+-          const w = C[i];
+-          try {
+-            await this.cubane.loadResourcePack(w);
+-          } catch (Z) {
+-            console.error(`Failed to load resource pack ${i + 1}:`, Z);
+-          }
++    async initializeResourcePacks(defaultResourcePacks) {
++        await this.resourcePackManager.initPromise;
++        if (this.isDisposed) return;
++        // Check if Cubane already has packs loaded (from auto-restore)
++        const cubanePackCount = this.cubane.getPackCount?.() ?? 0;
++        if (cubanePackCount > 0) {
++            console.log(`[SchematicRenderer] Cubane already has ${cubanePackCount} pack(s) from auto-restore, skipping initial pack loading`);
++            return;
+         }
+-      } finally {
+-        await this.cubane.endPackBatchUpdate();
+-      }
+-      this.options.resourcePackBlobs = C;
++        // Get resource pack blobs from your existing system
++        const resourcePackBlobs = await this.resourcePackManager.getResourcePackBlobs(defaultResourcePacks || {});
++        if (this.isDisposed) return;
++        if (resourcePackBlobs.length === 0) {
++            console.log("[SchematicRenderer] No resource packs to load");
++            return;
++        }
++        console.log(`[SchematicRenderer] Loading ${resourcePackBlobs.length} resource pack(s)...`);
++        // Use batch mode to load all packs at once (single atlas rebuild at the end)
++        this.cubane.beginPackBatchUpdate();
++        try {
++            for (let i = 0; i < resourcePackBlobs.length; i++) {
++                const blob = resourcePackBlobs[i];
++                try {
++                    await this.cubane.loadResourcePack(blob);
++                    if (this.isDisposed) return;
++                }
++                catch (error) {
++                    console.error(`Failed to load resource pack ${i + 1}:`, error);
++                }
++            }
++        }
++        finally {
++            // End batch mode - triggers single atlas rebuild with all packs
++            if (!this.isDisposed) await this.cubane.endPackBatchUpdate();
++            if (this.isDisposed) this.cubane.dispose();
++        }
++        if (this.isDisposed) return;
++        // Store the blobs for backward compatibility if needed
++        this.options.resourcePackBlobs = resourcePackBlobs;
+     }
+     bindPointerEvents() {
+       this.pointerEventBound || (this.wakeUpHandler = () => {
+-        this.lastInteractionTime = performance.now(), this.isIdle && (console.log("[Renderer] Waking up from idle mode due to pointer event"), this.isIdle = false, this.idleTimeoutId !== null && (clearTimeout(this.idleTimeoutId), this.idleTimeoutId = null), this.animationFrameId !== null && (clearTimeout(this.animationFrameId), this.animationFrameId = null), this.animationFrameId = requestAnimationFrame(() => this.animate()));
++        this.lastInteractionTime = performance.now(), this.isIdle && (console.log("[Renderer] Waking up from idle mode due to pointer event"), this.isIdle = false, this.idleTimeoutId !== null && (clearTimeout(this.idleTimeoutId), this.idleTimeoutId = null), this.animationFrameId !== null && (cancelAnimationFrame(this.animationFrameId), this.animationFrameId = null), this.animationFrameId = requestAnimationFrame(() => this.animate()));
+       }, this.canvas.addEventListener("pointerdown", this.wakeUpHandler), this.canvas.addEventListener("pointermove", this.wakeUpHandler), this.canvas.addEventListener("wheel", this.wakeUpHandler), this.canvas.addEventListener("touchstart", this.wakeUpHandler), this.canvas.addEventListener("touchmove", this.wakeUpHandler), this.pointerEventBound = true);
+     }
+     unbindPointerEvents() {
+@@ -31259,7 +31428,7 @@ function print() { __p += __j.call(arguments, '') }
+       let I = this.targetFPS;
+       if (this.enableAdaptiveFPS) {
+         const Z = this.cameraManager.activeCamera.camera;
+-        (!Z.position.equals(this.lastCameraPosition) || !Z.quaternion.equals(this.lastCameraQuaternion)) && (this.lastInteractionTime = A, this.lastCameraPosition.copy(Z.position), this.lastCameraQuaternion.copy(Z.quaternion));
++        (Z.position.distanceToSquared(this.lastCameraPosition) > 1e-8 || 1 - Math.abs(Z.quaternion.dot(this.lastCameraQuaternion)) > 1e-10) && (this.lastInteractionTime = A, this.lastCameraPosition.copy(Z.position), this.lastCameraQuaternion.copy(Z.quaternion));
+         const j = A - this.lastInteractionTime, D = this.isIdle;
+         this.isIdle = j > this.idleThreshold, I = this.isIdle ? this.idleFPS : this.targetFPS, D !== this.isIdle && console.log(`[Renderer] ${this.isIdle ? "Entering idle mode" : "Exiting idle mode"} (target FPS: ${I})`);
+       }
+@@ -31539,8 +31708,39 @@ function print() { __p += __j.call(arguments, '') }
+       };
+     }
+     dispose() {
+-      var _a2, _b3;
+-      this.isDisposed = true, this.animationFrameId !== null && (cancelAnimationFrame(this.animationFrameId), this.animationFrameId = null), this.idleTimeoutId !== null && (clearTimeout(this.idleTimeoutId), this.idleTimeoutId = null), this.unbindPointerEvents(), this.keyboardControls && (this.keyboardControls.dispose(), this.keyboardControls = void 0), this.inspectorManager && (this.inspectorManager.dispose(), this.inspectorManager = void 0), this.regionManager && (this.regionManager.dispose(), this.regionManager = void 0), this.regionInteractionHandler && (this.regionInteractionHandler.dispose(), this.regionInteractionHandler = void 0), this.renderManager && this.highlightManager && this.uiManager && (this.highlightManager.dispose(), this.renderManager.renderer.dispose(), (_a2 = this.dragAndDropManager) == null ? void 0 : _a2.dispose(), this.uiManager.dispose(), this.cameraManager.dispose(), (_b3 = this.sidebar) == null ? void 0 : _b3.dispose(), this.resourcePackManager.dispose(), this.cubane.dispose(), this.eventEmitter.removeAllListeners());
++        if (this.isDisposed) return;
++        this.isDisposed = true;
++        if (this.animationFrameId !== null) {
++            cancelAnimationFrame(this.animationFrameId);
++            this.animationFrameId = null;
++        }
++        if (this.idleTimeoutId !== null) {
++            clearTimeout(this.idleTimeoutId);
++            this.idleTimeoutId = null;
++        }
++        clearTimeout(this.initializationProgressTimeout);
++        // Observe mesh rejection before terminating workers during a build.
++        void this.schematicManager?.removeAllSchematics();
++        this.worldMeshBuilder?.dispose();
++        if (this.canvas.schematicRenderer === this) delete this.canvas.schematicRenderer;
++        this.unbindPointerEvents();
++        this.keyboardControls?.dispose();
++        this.inspectorManager?.dispose();
++        this.regionManager?.dispose();
++        this.regionInteractionHandler?.dispose();
++        this.highlightManager?.dispose();
++        this.renderManager?.dispose();
++        this.dragAndDropManager?.dispose();
++        this.uiManager?.dispose();
++        this.cameraManager.dispose();
++        this.sidebar?.dispose();
++        this.resourcePackManager.dispose();
++        // IndexedDB may finish opening after disposal; close that late connection too.
++        void this.resourcePackManager.initPromise.then(() => {
++            this.resourcePackManager.dispose();
++        }, () => {});
++        this.cubane.dispose();
++        this.eventEmitter.removeAllListeners();
+     }
+   }, __publicField(_c2, "isNucleationInitialized", false), _c2);
+   sV = class {

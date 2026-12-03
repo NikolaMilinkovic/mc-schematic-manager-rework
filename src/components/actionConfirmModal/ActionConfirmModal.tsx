@@ -1,4 +1,12 @@
-import { Button, Group, Modal, Stack, Text, ThemeIcon } from "@mantine/core";
+import {
+  Alert,
+  Button,
+  Group,
+  Modal,
+  Stack,
+  Text,
+  ThemeIcon,
+} from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import "./action-confirm-modal.scss";
 
@@ -11,6 +19,8 @@ type ActionConfirmModalProps = {
   confirmLabel: string;
   cancelLabel?: string;
   isLoading?: boolean;
+  error?: string | null;
+  zIndex?: number;
 };
 
 function ActionConfirmModal({
@@ -22,6 +32,8 @@ function ActionConfirmModal({
   confirmLabel,
   cancelLabel = "Cancel",
   isLoading = false,
+  error,
+  zIndex,
 }: ActionConfirmModalProps) {
   return (
     <Modal
@@ -30,6 +42,7 @@ function ActionConfirmModal({
       centered
       radius="sm"
       withCloseButton={false}
+      zIndex={zIndex}
       classNames={{
         content: "action-confirm-modal__content",
         body: "action-confirm-modal__body",
@@ -48,6 +61,16 @@ function ActionConfirmModal({
         <Text className="action-confirm-modal__title">{title}</Text>
 
         <Text className="action-confirm-modal__text">{description}</Text>
+
+        {error && (
+          <Alert
+            color="red"
+            role="alert"
+            className="action-confirm-modal__error"
+          >
+            {error}
+          </Alert>
+        )}
 
         <Group grow className="action-confirm-modal__actions">
           <Button

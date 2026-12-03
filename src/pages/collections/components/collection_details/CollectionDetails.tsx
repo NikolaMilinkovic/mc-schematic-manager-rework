@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useTagsStore } from "../../../../store/tags_store";
+import TagsInput from "../../../upload_schematics/components/tagsInput/TagsInput";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ActionIcon,
   Badge,
@@ -10,7 +12,6 @@ import {
   Image,
   Pagination,
   Stack,
-  TagsInput,
   Text,
   TextInput,
   Title,
@@ -46,15 +47,39 @@ import { getCollectionFormValues } from "./methods/getCollectionFormValues";
 import { validateCollectionForm } from "./methods/validateCollectionForm";
 import "./collectionDetails.scss";
 import Loading from "../../../../components/loading/Loading";
+import { useUserStore } from "../../../../store/user_store";
 
 const LAYOUT_MODE_STORAGE_KEY = "collection-details-layout-mode";
 
-function CollectionDetails() {
+function CollectionDetails({
+  embedded = false,
+  folderContent,
+  onCollectionChanged,
+  onCollectionRemoved,
+  backPath = "/collections",
+}: {
+  embedded?: boolean;
+  folderContent?: ReactNode;
+  onCollectionChanged?: () => void;
+  onCollectionRemoved?: () => void;
+  backPath?: string;
+}) {
   const navigate = useNavigate();
   const { id } = useParams();
-  const activeCollection = useCollectionsStore(
+  const user = useUserStore((state) => state.activeUser);
+  const permissions = user?.permissions as
+    | {
+        collection?: { edit_collection?: boolean; remove_collection?: boolean };
+        schematic?: { edit_schematic?: boolean };
+      }
+    | undefined;
+  const canEdit = Boolean(permissions?.collection?.edit_collection);
+  const canRemove = Boolean(permissions?.collection?.remove_collection);
+  const storedActiveCollection = useCollectionsStore(
     (state) => state.activeCollection,
   );
+  const activeCollection =
+    storedActiveCollection?._id === id ? storedActiveCollection : null;
   const isDetailLoading = useCollectionsStore((state) => state.isDetailLoading);
   const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
   const detailError = useCollectionsStore((state) => state.detailError);
@@ -95,6 +120,7 @@ function CollectionDetails() {
   const [draftSearchValue, setDraftSearchValue] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
   const [editingSchematic, setEditingSchematic] = useState<Schematic | null>(
     null,
@@ -108,7 +134,9 @@ function CollectionDetails() {
   const [addSchematicsOpen, setAddSchematicsOpen] = useState(false);
   const [sidebarOpened, { open: openSidebar, close: closeSidebar }] =
     useDisclosure(false);
-  const isCompactLayout = useMediaQuery("(max-width: 980px)");
+  const isSmallScreen = useMediaQuery("(max-width: 980px)");
+  const isCompactLayout = embedded || isSmallScreen;
+  const sectionClass = `collection-details${embedded ? " collection-details--embedded" : " page-fade-in"}`;
   const totalPages = Math.max(
     1,
     Math.ceil(activeCollectionTotalCount / activeCollectionPageSize),
@@ -116,10 +144,10 @@ function CollectionDetails() {
 
   useEffect(() => {
     if (!id) {
-      navigate("/collections", { replace: true });
+      navigate(backPath, { replace: true });
       return;
     }
-  }, [id, navigate]);
+  }, [id, navigate, backPath]);
 
   useEffect(() => {
     if (!id) {
@@ -141,9 +169,9 @@ function CollectionDetails() {
 
   useEffect(() => {
     return () => {
-      clearActiveCollection();
+      clearActiveCollection(id);
     };
-  }, [clearActiveCollection]);
+  }, [clearActiveCollection, id]);
 
   useEffect(() => {
     const normalizedSearchTerm = draftSearchValue.trim();
@@ -205,16 +233,6 @@ function CollectionDetails() {
         p="lg"
       >
         <div className="collection-details__editor-header">
-          <ActionIcon
-            radius="sm"
-            variant="subtle"
-            aria-label="Back to collections"
-            className="collection-details__back-button"
-            onClick={() => navigate("/collections")}
-          >
-            <IconArrowLeft size={18} />
-          </ActionIcon>
-
           <div className="collection-details__editor-heading">
             <Title order={1} className="collection-details__editor-title">
               {collection.name}
@@ -227,7 +245,7 @@ function CollectionDetails() {
             variant="light"
             className="collection-details__badge"
           >
-            {activeCollectionTotalCount} schematics
+            {collection.schematicCount} schematics
           </Badge>
           <Badge
             radius="sm"
@@ -241,7 +259,11 @@ function CollectionDetails() {
         <form className="collection-details__form" onSubmit={handleSaveChanges}>
           <div className="collection-details__form-grid">
             <div className="collection-details__preview-column">
-              <FileButton accept="image/*" onChange={setImageFile}>
+              <FileButton
+                accept="image/*"
+                onChange={setImageFile}
+                disabled={!canEdit || isSubmitting}
+              >
                 {(buttonProps) => (
                   <button
                     type="button"
@@ -278,6 +300,7 @@ function CollectionDetails() {
                   label="Collection name"
                   placeholder="Collection name"
                   value={name}
+                  disabled={!canEdit || isSubmitting}
                   onChange={(event) => setName(event.currentTarget.value)}
                   radius="sm"
                   classNames={{
@@ -287,28 +310,10 @@ function CollectionDetails() {
                 />
 
                 <TagsInput
-                  label="Tags"
-                  placeholder="Add tags"
-                  value={tags}
-                  onChange={setTags}
-                  radius="sm"
-                  splitChars={[","]}
-                  classNames={{
-                    label: "collection-details__field-label",
-                    input: "collection-details__field-input ui-input-template",
-                    inputField: "collection-details__field-input-field",
-                    pillsList: "collection-details__tags-pills-list",
-                    pill: "collection-details__tag-pill",
-                    dropdown: "collection-details__field-dropdown",
-                    option: "collection-details__field-option",
-                  }}
+                  tags={tags}
+                  setTags={setTags}
+                  disabled={!canEdit || isSubmitting}
                 />
-
-                {detailError && (
-                  <Text className="collection-details__error-text">
-                    {detailError}
-                  </Text>
-                )}
 
                 <Group
                   grow
@@ -320,7 +325,8 @@ function CollectionDetails() {
                     radius="sm"
                     leftSection={<IconDeviceFloppy size={16} />}
                     loading={isSubmitting}
-                    className="collection-details__action-button"
+                    disabled={!canEdit}
+                    className="ui-button-template ui-button-template--accent collection-details__action-button"
                   >
                     Save
                   </Button>
@@ -329,8 +335,11 @@ function CollectionDetails() {
                     radius="sm"
                     variant="default"
                     leftSection={<IconTrash size={16} />}
-                    onClick={() => setRemoveConfirmOpen(true)}
-                    disabled={isSubmitting}
+                    onClick={() => {
+                      setRemoveError(null);
+                      setRemoveConfirmOpen(true);
+                    }}
+                    disabled={isSubmitting || !canRemove}
                     className="collection-details__action-button collection-details__action-button--danger"
                   >
                     Remove
@@ -363,22 +372,28 @@ function CollectionDetails() {
     setEditingSchematic(null);
   }
 
-  const loadSchematicArrayBuffer = useCallback(async () => {
-    if (!demoSchematicId) {
-      throw new Error("No schematic ID provided");
-    }
+  const loadSchematicArrayBuffer = useCallback(
+    async (signal: AbortSignal) => {
+      if (!demoSchematicId) {
+        throw new Error("No schematic ID provided");
+      }
 
-    const response = await customFetch<Response>(
-      `/schematics/${demoSchematicId}/file`,
-      "GET",
-    );
+      const response = await customFetch<Response>(
+        `/schematics/${demoSchematicId}/file`,
+        "GET",
+        undefined,
+        {},
+        signal,
+      );
 
-    if (!(response.data instanceof Response) || !response.data.ok) {
-      throw new Error("Could not fetch schematic binary.");
-    }
+      if (!(response.data instanceof Response) || !response.data.ok) {
+        throw new Error("Could not fetch schematic binary.");
+      }
 
-    return response.data.arrayBuffer();
-  }, [demoSchematicId]);
+      return response.data.arrayBuffer();
+    },
+    [demoSchematicId],
+  );
 
   async function handleSaveChanges(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -405,11 +420,14 @@ function CollectionDetails() {
 
       const result = await updateCollection(activeCollection._id, formData);
       if (!result.success) {
+        if (result.code === "TAG_SELECTION_UNAVAILABLE")
+          void useTagsStore.getState().fetchTags();
         popupMessage(result.message, "error");
         return;
       }
 
       popupMessage(result.message, "success");
+      onCollectionChanged?.();
     } catch (error) {
       popupMessage(
         error instanceof Error ? error.message : "Failed to update collection.",
@@ -425,21 +443,19 @@ function CollectionDetails() {
 
     const result = await removeCollection(activeCollection._id);
     if (!result.success) {
-      popupMessage(result.message, "error");
+      setRemoveError(result.message);
       return;
     }
 
     popupMessage(result.message, "success");
-    navigate("/collections", { replace: true });
+    if (onCollectionRemoved) onCollectionRemoved();
+    else navigate(backPath, { replace: true });
   }
 
   if (isDetailLoading && !activeCollection) {
     return (
-      <section className="collection-details">
-        <div className="collection-details__background" aria-hidden="true">
-          <div className="collection-details__glow collection-details__glow--right" />
-          <div className="collection-details__glow collection-details__glow--left" />
-        </div>
+      <section className={sectionClass}>
+        <div className="collection-details__background" aria-hidden="true" />
         <Loading />
       </section>
     );
@@ -447,11 +463,8 @@ function CollectionDetails() {
 
   if (!activeCollection) {
     return (
-      <section className="collection-details">
-        <div className="collection-details__background" aria-hidden="true">
-          <div className="collection-details__glow collection-details__glow--right" />
-          <div className="collection-details__glow collection-details__glow--left" />
-        </div>
+      <section className={sectionClass}>
+        <div className="collection-details__background" aria-hidden="true" />
         <div className="collection-details__frame">
           <Card className="collection-details__status-card" radius="sm" p="lg">
             <Stack gap="sm" align="center">
@@ -462,7 +475,7 @@ function CollectionDetails() {
                 {detailError ?? "This collection could not be loaded."}
               </Text>
               <Group>
-                <Button radius="sm" onClick={() => navigate("/collections")}>
+                <Button radius="sm" onClick={() => navigate(backPath)}>
                   Back
                 </Button>
                 {id && (
@@ -491,11 +504,8 @@ function CollectionDetails() {
   const collection = activeCollection;
 
   return (
-    <section className="collection-details page-fade-in">
-      <div className="collection-details__background" aria-hidden="true">
-        <div className="collection-details__glow collection-details__glow--right" />
-        <div className="collection-details__glow collection-details__glow--left" />
-      </div>
+    <section className={sectionClass}>
+      <div className="collection-details__background" aria-hidden="true" />
       <div className="collection-details__frame">
         <SchematicRendererModal
           opened={demoModalOpen}
@@ -505,14 +515,21 @@ function CollectionDetails() {
         />
         <ActionConfirmModal
           opened={removeConfirmOpen}
-          onClose={() => setRemoveConfirmOpen(false)}
+          onClose={() => {
+            if (!isSubmitting) {
+              setRemoveConfirmOpen(false);
+              setRemoveError(null);
+            }
+          }}
           onConfirm={() => {
             void handleRemoveCollection();
           }}
           title="Remove Collection"
-          description="This will permanently remove the collection. This action cannot be undone."
+          description="This permanently removes the collection while keeping its schematics in the library. Move or remove child collections first."
           confirmLabel="Remove"
           isLoading={isSubmitting}
+          error={removeError}
+          zIndex={300}
         />
         <CreateSchematicModal
           opened={createSchematicOpen}
@@ -522,11 +539,9 @@ function CollectionDetails() {
               return;
             }
 
-            void fetchCollection(id, {
-              page: activeCollectionPage,
-              pageSize: activeCollectionPageSize,
-              search: searchTerm,
-            });
+            void useCollectionsStore
+              .getState()
+              .refreshCollectionsAfterWrite(id);
           }}
           preselectedCollection={{
             collection_id: collection._id,
@@ -542,32 +557,16 @@ function CollectionDetails() {
               return;
             }
 
-            void fetchCollection(id, {
-              page: activeCollectionPage,
-              pageSize: activeCollectionPageSize,
-              search: searchTerm,
-            });
+            void useCollectionsStore
+              .getState()
+              .refreshCollectionsAfterWrite(id);
           }}
         />
         <ManageSchematicsModal
           opened={addSchematicsOpen}
           onClose={() => setAddSchematicsOpen(false)}
-          onSuccess={() => {
-            if (!id) {
-              return;
-            }
-
-            void fetchCollection(id, {
-              page: activeCollectionPage,
-              pageSize: activeCollectionPageSize,
-              search: searchTerm,
-            });
-          }}
           collectionId={activeCollection._id}
           collectionName={activeCollection.name}
-          currentSchematicIds={activeCollection.schematics.map(
-            (schematic) => schematic._id,
-          )}
         />
         <Drawer
           opened={sidebarOpened}
@@ -629,8 +628,8 @@ function CollectionDetails() {
                           radius="sm"
                           variant="subtle"
                           aria-label="Back to collections"
-                          onClick={() => navigate("/collections")}
-                          className="ui-icon-button-template ui-icon-button-template--transparent collection-details__schematics-action collection-details__schematics-back-button"
+                          onClick={() => navigate(backPath)}
+                          className="ui-icon-button-template ui-icon-button-template--neutral collection-details__schematics-action collection-details__schematics-back-button"
                         >
                           <IconArrowLeft size={18} />
                         </ActionIcon>
@@ -650,6 +649,7 @@ function CollectionDetails() {
                       variant="subtle"
                       onClick={() => setCreateSchematicOpen(true)}
                       className="ui-button-template ui-button-template--surface collection-details__schematics-action collection-details__schematics-action--upload"
+                      disabled={!permissions?.schematic?.edit_schematic}
                     >
                       Upload
                     </Button>
@@ -658,6 +658,7 @@ function CollectionDetails() {
                       variant="subtle"
                       onClick={() => setAddSchematicsOpen(true)}
                       className="ui-button-template ui-button-template--surface collection-details__schematics-action collection-details__schematics-action--manage"
+                      disabled={!canEdit}
                     >
                       Manage
                     </Button>
@@ -755,6 +756,31 @@ function CollectionDetails() {
               </div>
 
               <div className="collection-details__schematics-body">
+                {folderContent}
+                {detailError && (
+                  <Group justify="space-between" mb="sm">
+                    <Text
+                      role="alert"
+                      className="collection-details__error-text"
+                    >
+                      {detailError}
+                    </Text>
+                    <Button
+                      radius="sm"
+                      variant="default"
+                      onClick={() => {
+                        if (id)
+                          void fetchCollection(id, {
+                            page: activeCollectionPage,
+                            pageSize: activeCollectionPageSize,
+                            search: searchTerm,
+                          });
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </Group>
+                )}
                 {collectionSchematics.length > 0 ? (
                   displayMode === "cards" ? (
                     <div className="collection-details__schematics-grid">
@@ -783,7 +809,9 @@ function CollectionDetails() {
                       ))}
                     </div>
                   )
-                ) : (
+                ) : isDetailLoading ? (
+                  <Loading />
+                ) : detailError ? null : (
                   <div className="collection-details__empty-state">
                     <Text className="collection-details__status-text">
                       {draftSearchValue.trim()

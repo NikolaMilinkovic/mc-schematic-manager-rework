@@ -1,7 +1,12 @@
+import {
+  notifySchematicSaved,
+  schematicWriteError,
+  type SchematicWriteResponse,
+} from "../../../../lib/schematicWriteResponse";
 import { useEffect, useState } from "react";
-import { Button, Modal, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Button, Modal, Stack, TextInput, Title } from "@mantine/core";
 import customFetch from "../../../../lib/custom_fetch";
-import { compressImage, encodeToBlurHash } from "../../../../lib/imageUtils";
+import { encodeToBlurHash } from "../../../../lib/imageUtils";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { useCollectionsStore } from "../../../../store/collections_store";
 import SchematicRendererInline from "../../../../components/schematicRendererInline/SchematicRendererInline";
@@ -12,8 +17,6 @@ import FileInput from "../../../upload_schematics/components/fileInput/FileInput
 import ImgInput from "../../../upload_schematics/components/imgInput/ImgInput";
 import TagsInput from "../../../upload_schematics/components/tagsInput/TagsInput";
 import "./create-schematic-modal.scss";
-
-type TagsResponse = Array<{ tags: string[] }>;
 
 type CreateSchematicModalProps = {
   opened: boolean;
@@ -57,7 +60,6 @@ function CreateSchematicModal({
 
   const [tags, setTags] = useState<string[]>([]);
   const [schematicName, setSchematicName] = useState("");
-  const [tagAutocomplete, setTagAutocomplete] = useState<string[]>([]);
   const [selectedCollections, setSelectedCollections] = useState<
     PickerCollection[]
   >(preselectedCollection ? [preselectedCollection] : []);
@@ -72,18 +74,6 @@ function CreateSchematicModal({
 
     void fetchCollectionOptions();
   }, [fetchCollectionOptions, opened]);
-
-  useEffect(() => {
-    async function fetchTags() {
-      const res = await customFetch<TagsResponse>("/schematics/tags", "GET");
-      const firstEntry = res.data[0];
-      if (firstEntry?.tags) {
-        setTagAutocomplete(uniqueTags(firstEntry.tags));
-      }
-    }
-
-    void fetchTags();
-  }, []);
 
   function resetForm() {
     setTags([]);
@@ -143,45 +133,40 @@ function CreateSchematicModal({
 
     try {
       const formData = new FormData();
-      const compressedImage = await compressImage(imageFile);
-      const imageBase64 = await toBase64(compressedImage);
+      // Preserve original pixels; canvas export can be altered by browser privacy protection.
+      const uploadImage = imageFile;
+      const imageBase64 = await toBase64(uploadImage);
 
       formData.append("image", imageBase64);
 
-      const { blurHash, width, height } =
-        await encodeToBlurHash(compressedImage);
+      const { blurHash, width, height } = await encodeToBlurHash(uploadImage);
       formData.append("blurHash", blurHash);
       formData.append("blurHashWidth", String(width));
       formData.append("blurHashHeight", String(height));
 
       formData.append("schematicFile", schematicFile);
-      formData.append("tags", normalizedTags.join(","));
+      formData.append("tag_ids", JSON.stringify(normalizedTags));
       formData.append("schematicName", normalizedName);
       formData.append("collectionsList", JSON.stringify(selectedCollections));
 
-      const response = await customFetch<unknown>(
+      const response = await customFetch<SchematicWriteResponse>(
         "/schematics/upload",
         "POST",
         formData,
       );
 
       if (response.status === 201) {
-        popupMessage("Schematic uploaded successfully!", "success");
+        notifySchematicSaved(response.data, "Schematic uploaded successfully!");
         resetForm();
         onClose();
         onSuccess?.();
         return;
       }
 
-      if (response.status === 400) {
-        popupMessage(
-          "This schematic already exists on your profile - canceling upload.",
-          "error",
-        );
-        return;
-      }
-
-      popupMessage("Error uploading the schematic.", "error");
+      popupMessage(
+        schematicWriteError(response.data, "Error uploading the schematic."),
+        "error",
+      );
     } catch (error) {
       console.error(error);
       popupMessage("Unexpected error during upload.", "error");
@@ -208,6 +193,7 @@ function CreateSchematicModal({
         </div>
       }
       classNames={{
+        root: "create-schematic-modal",
         content: "create-schematic-modal__content",
         header: "create-schematic-modal__header",
         title: "create-schematic-modal__title-slot",
@@ -235,10 +221,6 @@ function CreateSchematicModal({
       >
         <div className="create-schematic-modal__layout">
           <Stack gap="md" className="create-schematic-modal__fields">
-            <Text className="create-schematic-modal__hint" size="sm">
-              Drag and drop files into the modal, or paste from clipboard.
-            </Text>
-
             <TextInput
               label="Name"
               placeholder="Enter a name..."
@@ -253,17 +235,22 @@ function CreateSchematicModal({
               }}
             />
 
-            <FileInput file={schematicFile} onChange={setSchematicFile} />
-
-            <ImgInput file={imageFile} onChange={setImageFile} />
-
-            <TagsInput
-              tags={tags}
-              setTags={setTags}
-              autocomplete={tagAutocomplete}
+            <FileInput
+              file={schematicFile}
+              onChange={setSchematicFile}
+              label="Schematic file"
             />
 
+            <ImgInput
+              file={imageFile}
+              onChange={setImageFile}
+              placeholder="Choose a preview image"
+            />
+
+            <TagsInput tags={tags} setTags={setTags} />
+
             <CollectionsPicker
+              label="Collections"
               collectionsData={collectionsList}
               currentCollectionsData={
                 preselectedCollection ? [preselectedCollection] : undefined
@@ -275,7 +262,7 @@ function CreateSchematicModal({
               type="submit"
               radius="sm"
               loading={isSubmitting}
-              className="create-schematic-modal__submit"
+              className="ui-button-template ui-button-template--accent create-schematic-modal__submit"
             >
               Upload
             </Button>

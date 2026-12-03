@@ -1,4 +1,80 @@
 // Shared side-panel styles for translucent left-rail cards and their inputs.
+$side-panel-width: 280px;
+$side-panel-collapsed-width: 64px;
+$side-panel-duration: 320ms;
+$side-panel-easing: cubic-bezier(0.22, 1, 0.36, 1);
+
+@mixin side-panel-resize($property) {
+  transition: $property $side-panel-duration $side-panel-easing;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+// Keep fields at their expanded width while the shell clips and fades them.
+@mixin side-panel-content() {
+  width: $side-panel-width - 34px;
+  flex-shrink: 0;
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition:
+    opacity 180ms ease 100ms,
+    transform $side-panel-duration $side-panel-easing,
+    visibility 0s;
+
+  [data-collapsed="true"] & {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(-12px);
+    transition-delay: 0s, 0s, 180ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    [data-collapsed="true"] & {
+      transition: none;
+    }
+  }
+}
+
+@mixin side-panel-header() {
+  position: relative;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-default);
+  @include side-panel-resize(border-color);
+
+  [data-collapsed="true"] & {
+    border-color: transparent;
+  }
+}
+
+@mixin side-panel-title() {
+  @include side-panel-content();
+  width: $side-panel-width - 70px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+@mixin side-panel-toggle() {
+  position: absolute;
+  right: 0;
+  top: 0;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+
+  &:hover {
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  }
+}
 
 @mixin side-panel-shell(
   $surface-opacity: 65%,

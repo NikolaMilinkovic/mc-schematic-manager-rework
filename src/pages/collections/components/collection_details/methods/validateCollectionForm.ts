@@ -26,14 +26,6 @@ export function validateCollectionForm({
     };
   }
 
-  if (normalizedTags.length === 0) {
-    return {
-      name: normalizedName,
-      tags: normalizedTags,
-      error: "Collection must have at least one tag.",
-    };
-  }
-
   return {
     name: normalizedName,
     tags: normalizedTags,

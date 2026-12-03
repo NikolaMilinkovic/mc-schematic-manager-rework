@@ -11,7 +11,7 @@ export function getCollectionFormValues(
 ): CollectionFormValues {
   return {
     name: collection?.name ?? "",
-    tags: collection?.tags ?? [],
+    tags: collection?.tag_ids ?? [],
     imagePreview: collection?.image?.url ?? "",
   };
 }

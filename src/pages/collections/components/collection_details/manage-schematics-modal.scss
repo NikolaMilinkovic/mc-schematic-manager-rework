@@ -7,9 +7,14 @@
 
   &__header {
     align-items: center;
-    padding: 16px 18px 12px;
+    gap: 14px;
+    padding: 18px 18px 14px;
     border-bottom: 1px solid var(--border-subtle);
-    background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-elevated) 92%, transparent),
+      color-mix(in srgb, var(--bg-surface) 88%, transparent)
+    );
   }
 
   &__body {
@@ -109,6 +114,22 @@
       &:hover {
         border-color: var(--danger-hover);
         background: color-mix(in srgb, var(--danger) 12%, transparent);
+
+        &:not([aria-disabled="true"]) {
+          .mantine-Checkbox-input:checked:not(:disabled) {
+            border-color: var(--danger);
+            background: color-mix(in srgb, var(--danger) 12%, transparent);
+          }
+          .manage-schematics-modal__selection-icon {
+            color: var(--danger);
+          }
+          .manage-schematics-modal__check {
+            display: none;
+          }
+          .manage-schematics-modal__remove {
+            display: initial;
+          }
+        }
       }
     }
   }
@@ -166,6 +187,13 @@
 
   &__checkbox {
     margin-top: 2px;
+  }
+
+  &__selection-icon {
+    color: var(--white);
+  }
+  &__remove {
+    display: none;
   }
 
   &__item-body {

@@ -15,7 +15,7 @@ export async function buildCollectionUpdateFormData({
 }: BuildCollectionUpdateFormDataArgs): Promise<FormData> {
   const formData = new FormData();
   formData.append("name", name.trim());
-  formData.append("tags", tags.join(","));
+  formData.append("tag_ids", JSON.stringify(tags));
 
   if (!imageFile) {
     return formData;

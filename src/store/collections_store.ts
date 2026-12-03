@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import customFetch from "../lib/custom_fetch";
+import { useUserStore } from "./user_store";
 import type { Schematic } from "./schematic_store";
 
 export interface CollectionImage {
@@ -17,14 +18,15 @@ export interface Collection {
   _id: string;
   name: string;
   tags: string[];
-  created_at: string;
+  tag_ids: string[];
+  created_at?: string;
   last_updated?: string;
-  schematics?: Array<Schematic | string>;
+  schematicCount: number;
   image: CollectionImage;
   blur_hash?: CollectionBlurHash;
 }
 
-export interface CollectionDetail extends Omit<Collection, "schematics"> {
+export interface CollectionDetail extends Collection {
   schematics: Schematic[];
 }
 
@@ -71,6 +73,7 @@ type CollectionsResponse = {
 };
 
 type CollectionResponse = {
+  code?: string;
   collection?: CollectionDetail;
   message?: string;
   totalCount?: number;
@@ -79,6 +82,7 @@ type CollectionResponse = {
 };
 
 type CreateCollectionResponse = {
+  code?: string;
   collection?: Collection;
   message?: string;
 };
@@ -87,8 +91,10 @@ type CollectionOptionsResponse = {
   collections?: CollectionOption[];
 };
 
+export type PickerSchematic = Schematic & { isInCollection: boolean };
+
 type AvailableSchematicsResponse = {
-  schematics?: Schematic[];
+  schematics?: PickerSchematic[];
   totalCount?: number;
   page?: number;
   pageSize?: number;
@@ -96,6 +102,7 @@ type AvailableSchematicsResponse = {
 };
 
 type ActionResult<TData = void> = {
+  code?: string;
   success: boolean;
   message: string;
   data?: TData;
@@ -110,6 +117,7 @@ interface CollectionsState {
   activeCollectionPageSize: number;
   activeCollectionTotalCount: number;
   collectionsPage: number;
+  collectionsSearchTerm: string;
   collectionsPageSize: number;
   collectionsTotalCount: number;
   isLoading: boolean;
@@ -121,22 +129,30 @@ interface CollectionsState {
     page?: number;
     pageSize?: number;
     search?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   fetchCollectionOptions: () => Promise<CollectionOption[]>;
-  fetchSchematicsForSelection: (options?: {
+  fetchSchematicsForSelection: (options: {
+    collectionId: string;
+    signal?: AbortSignal;
     page?: number;
     pageSize?: number;
     search?: string;
   }) => Promise<{
-    schematics: Schematic[];
+    schematics: PickerSchematic[];
     totalCount: number;
     page: number;
     pageSize: number;
   } | null>;
-  replaceCollectionSchematics: (payload: {
+  updateCollectionMembership: (payload: {
     collectionId: string;
-    schematicIds: string[];
-  }) => Promise<ActionResult>;
+    addedSchematicIds: string[];
+    removedSchematicIds: string[];
+  }) => Promise<
+    ActionResult & {
+      invalidAddedSchematicIds?: string[];
+      refreshWarning?: boolean;
+    }
+  >;
   fetchCollection: (
     collectionId: string,
     options?: { page?: number; pageSize?: number; search?: string },
@@ -153,8 +169,12 @@ interface CollectionsState {
   setCollections: (collections: Collection[]) => void;
   removeCollectionLocal: (collectionId: string) => void;
   removeCollection: (collectionId: string) => Promise<ActionResult>;
-  removeSchematicFromActiveCollection: (schematicId: string) => void;
-  clearActiveCollection: () => void;
+  removeSchematicFromActiveCollection: (schematicId: string) => Promise<void>;
+  refreshCollectionsAfterWrite: (collectionId?: string) => Promise<{
+    success: boolean;
+    collection: CollectionDetail | null;
+  }>;
+  clearActiveCollection: (collectionId?: string) => void;
 }
 
 function getMessage(
@@ -164,20 +184,27 @@ function getMessage(
   return data?.message?.trim() || fallbackMessage;
 }
 
-function toCollectionSummary(collection: CollectionDetail): Collection {
+function toCollectionSummary(collection: Collection): Collection {
+  if (
+    !Number.isSafeInteger(collection.schematicCount) ||
+    collection.schematicCount < 0
+  ) {
+    throw new Error(
+      "Collection count missing or invalid. Update the API and reload.",
+    );
+  }
   return {
     _id: collection._id,
     name: collection.name,
     tags: collection.tags,
-    created_at: collection.created_at,
-    last_updated: collection.last_updated,
-    schematics: collection.schematics,
+    tag_ids: collection.tag_ids,
+    schematicCount: collection.schematicCount,
     image: collection.image,
     blur_hash: collection.blur_hash,
   };
 }
 
-function upsertCollection(
+function updateExistingCollection(
   collections: Collection[],
   collection: Collection,
 ): Collection[] {
@@ -186,7 +213,7 @@ function upsertCollection(
   );
 
   if (existingIndex === -1) {
-    return [collection, ...collections];
+    return collections;
   }
 
   return collections.map((item, index) =>
@@ -196,6 +223,19 @@ function upsertCollection(
 
 let latestCollectionFetchRequestId = 0;
 let latestCollectionsFetchRequestId = 0;
+let latestOptionsRequestId = 0;
+let collectionAccountEpoch = 0;
+let requestedCollectionId: string | null = null;
+let loadedCollectionQuery: string | null = null;
+
+function invalidateCollectionReads(collectionId?: string) {
+  latestCollectionsFetchRequestId++;
+  const affectsDetail = Boolean(
+    collectionId && requestedCollectionId === collectionId,
+  );
+  if (affectsDetail) latestCollectionFetchRequestId++;
+  return affectsDetail;
+}
 
 export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   collections: [],
@@ -206,6 +246,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   activeCollectionPageSize: 100,
   activeCollectionTotalCount: 0,
   collectionsPage: 1,
+  collectionsSearchTerm: "",
   collectionsPageSize: 100,
   collectionsTotalCount: 0,
   isLoading: true,
@@ -216,12 +257,13 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
   fetchCollections: async (options) => {
     const requestId = ++latestCollectionsFetchRequestId;
-    const { collectionsPage, collectionsPageSize } = get();
+    const { collectionsPage, collectionsPageSize, collectionsSearchTerm } =
+      get();
     const targetPage = options?.page ?? collectionsPage;
     const targetPageSize = options?.pageSize ?? collectionsPageSize;
-    const targetSearch = options?.search?.trim() ?? "";
+    const targetSearch = options?.search?.trim() ?? collectionsSearchTerm;
 
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, collectionsSearchTerm: targetSearch });
 
     try {
       const params = new URLSearchParams({
@@ -238,46 +280,54 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         "GET",
       );
 
-      if (requestId !== latestCollectionsFetchRequestId) return;
+      if (requestId !== latestCollectionsFetchRequestId) return false;
 
       if (response.status >= 400) {
         set({
-          collections: [],
           isLoading: false,
           error: getMessage(
             "Failed to load collections. Please try again.",
             response.data,
           ),
         });
-        return;
+        return false;
       }
 
+      const collections = (response.data?.collections || []).map(
+        toCollectionSummary,
+      );
       set((state) => ({
-        collections: Array.isArray(response.data?.collections)
-          ? response.data.collections
-          : [],
+        collections,
+        collectionsPage: targetPage,
         collectionsTotalCount: response.data?.totalCount ?? 0,
         collectionsPageSize:
           response.data?.pageSize ?? state.collectionsPageSize,
         isLoading: false,
         error: null,
       }));
-    } catch {
-      if (requestId !== latestCollectionsFetchRequestId) return;
+      return true;
+    } catch (error) {
+      if (requestId !== latestCollectionsFetchRequestId) return false;
       set({
-        collections: [],
         isLoading: false,
-        error: "Failed to load collections. Please try again.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to load collections. Please try again.",
       });
+      return false;
     }
   },
 
   fetchCollectionOptions: async () => {
+    const requestId = ++latestOptionsRequestId;
     try {
       const response = await customFetch<CollectionOptionsResponse>(
         "/get-collections-list",
         "GET",
       );
+
+      if (requestId !== latestOptionsRequestId) return [];
 
       const collectionOptions = Array.isArray(response.data?.collections)
         ? response.data.collections
@@ -288,12 +338,14 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       set({ collectionOptions });
       return collectionOptions;
     } catch {
+      if (requestId !== latestOptionsRequestId) return [];
       set({ collectionOptions: [] });
       return [];
     }
   },
 
   fetchSchematicsForSelection: async (options) => {
+    const epoch = collectionAccountEpoch;
     const targetPage = options?.page ?? 1;
     const targetPageSize = options?.pageSize ?? 100;
     const targetSearch = options?.search?.trim() ?? "";
@@ -302,6 +354,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       const params = new URLSearchParams({
         page: String(targetPage),
         pageSize: String(targetPageSize),
+        membershipCollectionId: options.collectionId,
       });
 
       if (targetSearch) {
@@ -311,9 +364,19 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       const response = await customFetch<AvailableSchematicsResponse>(
         `/schematics?${params.toString()}`,
         "GET",
+        undefined,
+        {},
+        options.signal,
       );
 
-      if (response.status >= 400) {
+      if (
+        epoch !== collectionAccountEpoch ||
+        response.status >= 400 ||
+        !Array.isArray(response.data?.schematics) ||
+        response.data.schematics.some(
+          (item) => typeof item.isInCollection !== "boolean",
+        )
+      ) {
         return null;
       }
 
@@ -330,37 +393,74 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     }
   },
 
-  replaceCollectionSchematics: async ({ collectionId, schematicIds }) => {
+  updateCollectionMembership: async ({
+    collectionId,
+    addedSchematicIds,
+    removedSchematicIds,
+  }) => {
+    const epoch = collectionAccountEpoch;
     set({ isSubmitting: true });
 
     try {
-      const response = await customFetch<{ message?: string }>(
+      const response = await customFetch<{
+        message?: string;
+        invalidAddedSchematicIds?: string[];
+      }>(
         `/add-schematics-to-collection/${collectionId}`,
         "POST",
-        JSON.stringify({ schematicIds }),
+        JSON.stringify({ addedSchematicIds, removedSchematicIds }),
         {
           "Content-Type": "application/json",
         },
       );
 
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       if (![200, 201].includes(response.status)) {
         const message = getMessage(
           "Failed to update collection schematics.",
           response.data,
         );
         set({ isSubmitting: false });
-        return { success: false, message };
+        return {
+          success: false,
+          message,
+          invalidAddedSchematicIds: Array.isArray(
+            response.data?.invalidAddedSchematicIds,
+          )
+            ? response.data.invalidAddedSchematicIds.filter(
+                (id) => typeof id === "string",
+              )
+            : undefined,
+        };
       }
 
+      const refreshed = await get().refreshCollectionsAfterWrite(collectionId);
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       set({ isSubmitting: false });
       return {
         success: true,
-        message: getMessage(
-          "Collection schematics updated successfully.",
-          response.data,
-        ),
+        refreshWarning: !refreshed.success,
+        message: refreshed.success
+          ? getMessage(
+              "Collection schematics updated successfully.",
+              response.data,
+            )
+          : "Saved; reload to refresh the collection.",
       };
     } catch {
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       set({ isSubmitting: false });
       return {
         success: false,
@@ -371,17 +471,29 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
   fetchCollection: async (collectionId, options) => {
     const requestId = ++latestCollectionFetchRequestId;
+    requestedCollectionId = collectionId;
 
     const {
       activeCollectionPage,
       activeCollectionPageSize,
       activeCollectionSearchTerm,
     } = get();
-    const targetPage = options?.page ?? activeCollectionPage;
+    let targetPage = options?.page ?? activeCollectionPage;
     const targetPageSize = options?.pageSize ?? activeCollectionPageSize;
     const targetSearch = options?.search ?? activeCollectionSearchTerm;
 
-    set({ isDetailLoading: true, detailError: null });
+    const queryKey = (page: number) =>
+      JSON.stringify([collectionId, page, targetPageSize, targetSearch.trim()]);
+    set((state) => ({
+      isDetailLoading: true,
+      detailError: null,
+      activeCollectionSearchTerm: targetSearch,
+      ...(state.activeCollection?._id !== collectionId
+        ? { activeCollection: null, activeCollectionTotalCount: 0 }
+        : loadedCollectionQuery !== queryKey(targetPage)
+          ? { activeCollection: { ...state.activeCollection, schematics: [] } }
+          : {}),
+    }));
 
     try {
       const params = new URLSearchParams({
@@ -393,7 +505,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         params.set("search", targetSearch.trim());
       }
 
-      const response = await customFetch<CollectionResponse>(
+      let response = await customFetch<CollectionResponse>(
         `/get-collection/${collectionId}?${params.toString()}`,
         "GET",
       );
@@ -404,9 +516,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
       if (response.status >= 400 || !response.data?.collection) {
         set({
-          activeCollection: null,
           isDetailLoading: false,
-          activeCollectionTotalCount: 0,
           detailError: getMessage(
             "Failed to load collection. Please try again.",
             response.data,
@@ -415,33 +525,62 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         return null;
       }
 
+      const lastPage = Math.max(
+        1,
+        Math.ceil((response.data.totalCount ?? 0) / targetPageSize),
+      );
+      if (targetPage > lastPage) {
+        targetPage = lastPage;
+        params.set("page", String(targetPage));
+        response = await customFetch<CollectionResponse>(
+          `/get-collection/${collectionId}?${params.toString()}`,
+          "GET",
+        );
+        if (requestId !== latestCollectionFetchRequestId) return null;
+        if (response.status >= 400 || !response.data?.collection) {
+          set({
+            isDetailLoading: false,
+            detailError: "Saved; reload to refresh the collection.",
+          });
+          return null;
+        }
+      }
       const collection = response.data.collection;
+      const summary = toCollectionSummary(collection);
+      const totalCount = response.data.totalCount;
+      if (
+        !Array.isArray(collection.schematics) ||
+        typeof totalCount !== "number" ||
+        !Number.isSafeInteger(totalCount) ||
+        totalCount < 0
+      ) {
+        throw new Error("Invalid collection page. Reload to try again.");
+      }
 
+      loadedCollectionQuery = queryKey(targetPage);
       set((state) => ({
+        activeCollectionPage: targetPage,
         activeCollection: collection,
-        activeCollectionTotalCount:
-          response.data?.totalCount ?? collection.schematics.length,
+        activeCollectionTotalCount: totalCount,
         activeCollectionPageSize:
           response.data?.pageSize ?? state.activeCollectionPageSize,
-        collections: upsertCollection(
-          state.collections,
-          toCollectionSummary(collection),
-        ),
+        collections: updateExistingCollection(state.collections, summary),
         isDetailLoading: false,
         detailError: null,
       }));
 
       return collection;
-    } catch {
+    } catch (error) {
       if (requestId !== latestCollectionFetchRequestId) {
         return null;
       }
 
       set({
-        activeCollection: null,
         isDetailLoading: false,
-        activeCollectionTotalCount: 0,
-        detailError: "Failed to load collection. Please try again.",
+        detailError:
+          error instanceof Error
+            ? error.message
+            : "Failed to load collection. Please try again.",
       });
       return null;
     }
@@ -470,6 +609,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   },
 
   updateCollection: async (collectionId, payload) => {
+    const epoch = collectionAccountEpoch;
     set({ isSubmitting: true, detailError: null });
 
     try {
@@ -479,24 +619,41 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         payload,
       );
 
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       if (![200, 201, 304].includes(response.status)) {
         const message = getMessage(
           "Failed to update collection.",
           response.data,
         );
         set({ isSubmitting: false, detailError: message });
-        return { success: false, message };
+        return { success: false, message, code: response.data?.code };
       }
 
-      const refreshedCollection = await get().fetchCollection(collectionId);
+      const refreshed = await get().refreshCollectionsAfterWrite(collectionId);
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       set({ isSubmitting: false });
 
       return {
         success: true,
-        message: "Collection updated successfully.",
-        data: refreshedCollection ?? undefined,
+        message: refreshed.success
+          ? getMessage("Collection updated successfully.", response.data)
+          : "Saved; reload to refresh the collection.",
+        data: refreshed.collection ?? undefined,
       };
     } catch {
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       const message = "Failed to update collection.";
       set({ isSubmitting: false, detailError: message });
       return { success: false, message };
@@ -504,6 +661,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   },
 
   createCollection: async (payload) => {
+    const epoch = collectionAccountEpoch;
     set({ isSubmitting: true, error: null });
 
     try {
@@ -513,24 +671,42 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         payload,
       );
 
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       if (![200, 201].includes(response.status)) {
         const message = getMessage(
           "Failed to add collection. Please try again.",
           response.data,
         );
         set({ isSubmitting: false, error: message });
-        return { success: false, message };
+        return { success: false, message, code: response.data?.code };
       }
 
+      invalidateCollectionReads();
       await get().fetchCollections();
-      set({ isSubmitting: false, error: null });
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
+      set({ isSubmitting: false });
 
       return {
         success: true,
-        message: getMessage("Collection added successfully.", response.data),
+        message: get().error
+          ? "Saved; reload to refresh collections."
+          : getMessage("Collection added successfully.", response.data),
         data: response.data?.collection,
       };
     } catch {
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       const message = "Failed to add collection. Please try again.";
       set({ isSubmitting: false, error: message });
       return { success: false, message };
@@ -538,10 +714,15 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   },
 
   setCollections: (collections) => {
-    set({ collections });
+    set({ collections: collections.map(toCollectionSummary) });
   },
 
   removeCollectionLocal: (collectionId) => {
+    const affectsDetail = invalidateCollectionReads(collectionId);
+    set({
+      isLoading: false,
+      ...(affectsDetail ? { isDetailLoading: false } : {}),
+    });
     set((state) => ({
       collections: state.collections.filter(
         (collection) => collection._id !== collectionId,
@@ -554,6 +735,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   },
 
   removeCollection: async (collectionId) => {
+    const epoch = collectionAccountEpoch;
     set({ isSubmitting: true });
 
     try {
@@ -562,6 +744,11 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         "POST",
       );
 
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       if (response.status !== 200) {
         const message = getMessage(
           "Failed to remove collection.",
@@ -575,33 +762,55 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       set({ isSubmitting: false });
       return { success: true, message: "Collection removed successfully." };
     } catch {
+      if (epoch !== collectionAccountEpoch)
+        return {
+          success: false,
+          message: "Account changed. Reload the library.",
+        };
       set({ isSubmitting: false });
       return { success: false, message: "Failed to remove collection." };
     }
   },
 
-  removeSchematicFromActiveCollection: (schematicId) => {
-    set((state) => {
-      if (!state.activeCollection) {
-        return state;
-      }
-
-      return {
-        activeCollection: {
-          ...state.activeCollection,
-          schematics: state.activeCollection.schematics.filter(
-            (schematic) => schematic._id !== schematicId,
-          ),
-        },
-        activeCollectionTotalCount: Math.max(
-          0,
-          state.activeCollectionTotalCount - 1,
-        ),
-      };
+  refreshCollectionsAfterWrite: async (collectionId) => {
+    const targetId = collectionId ?? requestedCollectionId ?? undefined;
+    const affectsDetail = invalidateCollectionReads(targetId);
+    set({
+      isLoading: false,
+      ...(affectsDetail ? { isDetailLoading: false } : {}),
     });
+    // A write finishing after navigation must not replace the new route's detail.
+    const refreshDetail = Boolean(
+      targetId && requestedCollectionId === targetId,
+    );
+    const reads = [
+      get().fetchCollections(),
+      refreshDetail ? get().fetchCollection(targetId!) : Promise.resolve(null),
+    ] as const;
+    const detailRequestId = latestCollectionFetchRequestId;
+    const listRequestId = latestCollectionsFetchRequestId;
+    const [listRefreshed, collection] = await Promise.all(reads);
+    const success = listRefreshed && (!refreshDetail || Boolean(collection));
+    if (
+      !success &&
+      refreshDetail &&
+      detailRequestId === latestCollectionFetchRequestId &&
+      listRequestId === latestCollectionsFetchRequestId
+    ) {
+      set({ detailError: "Saved; reload to refresh the collection." });
+    }
+    return { success, collection };
   },
 
-  clearActiveCollection: () => {
+  removeSchematicFromActiveCollection: async () => {
+    await get().refreshCollectionsAfterWrite();
+  },
+
+  clearActiveCollection: (collectionId) => {
+    if (collectionId && requestedCollectionId !== collectionId) return;
+    latestCollectionFetchRequestId++;
+    requestedCollectionId = null;
+    loadedCollectionQuery = null;
     set({
       activeCollection: null,
       activeCollectionSearchTerm: "",
@@ -612,3 +821,26 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     });
   },
 }));
+
+useUserStore.subscribe((state, previous) => {
+  const key = (user: typeof state.activeUser) =>
+    user
+      ? `${String(user.role)}:${String(user._id)}:${String(user.parent_user_id ?? "")}`
+      : null;
+  if (key(state.activeUser) !== key(previous.activeUser)) {
+    collectionAccountEpoch++;
+    latestCollectionsFetchRequestId++;
+    latestOptionsRequestId++;
+    useCollectionsStore.getState().clearActiveCollection();
+    useCollectionsStore.setState({
+      collections: [],
+      collectionOptions: [],
+      collectionsPage: 1,
+      collectionsSearchTerm: "",
+      collectionsTotalCount: 0,
+      isLoading: false,
+      isSubmitting: false,
+      error: null,
+    });
+  }
+});

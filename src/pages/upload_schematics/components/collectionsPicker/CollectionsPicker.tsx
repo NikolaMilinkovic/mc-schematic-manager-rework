@@ -8,6 +8,7 @@ export type Collection = {
 };
 
 type CollectionsPickerProps = {
+  label?: string;
   collectionsData?: Collection[];
   currentCollectionsData?: Collection[];
   updateSchematicCollections: (collections: Collection[]) => void;
@@ -46,6 +47,7 @@ function sameIds(a: string[], b: string[]): boolean {
 }
 
 function CollectionsPicker({
+  label = "Add / Remove from collections",
   collectionsData,
   currentCollectionsData,
   updateSchematicCollections,
@@ -110,7 +112,7 @@ function CollectionsPicker({
   return (
     <div className="collections-picker">
       <MultiSelect
-        label="Add / Remove from collections"
+        label={label}
         placeholder="Search and select collections…"
         data={data}
         value={selectedIds}

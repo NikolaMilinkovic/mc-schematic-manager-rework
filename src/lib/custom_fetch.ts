@@ -48,6 +48,7 @@ async function customFetch<TData = unknown>(
   method: string,
   body?: BodyInit | null,
   headers: CustomFetchHeaders = {},
+  signal?: AbortSignal,
 ): Promise<CustomFetchResponse<TData>> {
   const token = getCookieValue("token");
   const defaultHeaders: CustomFetchHeaders = {
@@ -59,6 +60,7 @@ async function customFetch<TData = unknown>(
     method,
     headers: mergedHeaders,
     body,
+    signal,
   });
 
   if (response.status === 401) {
@@ -70,6 +72,10 @@ async function customFetch<TData = unknown>(
     ) {
       window.location.replace("/login");
     }
+  }
+
+  if (response.status === 204) {
+    return { data: undefined as TData, status: response.status };
   }
 
   const contentType = response.headers.get("content-type");

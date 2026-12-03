@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ActionIcon,
   Affix,
@@ -32,7 +39,13 @@ import "./browse-schematics.scss";
 
 const LAYOUT_MODE_STORAGE_KEY = "schematic-layout-mode";
 
-function BrowseSchematics() {
+function BrowseSchematics({
+  embedded = false,
+  folderContent,
+}: {
+  embedded?: boolean;
+  folderContent?: ReactNode;
+}) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [visibleCardsCount, setVisibleCardsCount] = useState(0);
@@ -47,7 +60,6 @@ function BrowseSchematics() {
   const [demoSchematicName, setDemoSchematicName] = useState<string | null>(
     null,
   );
-  const [resourcePackBlob, setResourcePackBlob] = useState<Blob | null>(null);
   const [displayMode, setDisplayMode] = useState<"cards" | "rows">(() => {
     const saved = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY);
     return saved === "rows" ? "rows" : "cards";
@@ -102,34 +114,6 @@ function BrowseSchematics() {
   useEffect(() => {
     void fetchCollectionOptions();
   }, [fetchCollectionOptions]);
-
-  // Load resource pack once on mount
-  useEffect(() => {
-    let canceled = false;
-
-    async function loadResourcePack() {
-      try {
-        const response = await fetch("/vendor/vanilla-resource-pack.zip");
-        if (!response.ok) {
-          throw new Error(
-            `Failed to load resource pack (HTTP ${response.status})`,
-          );
-        }
-        const blob = await response.blob();
-        if (!canceled) {
-          setResourcePackBlob(blob);
-        }
-      } catch (error) {
-        console.error("Failed to load resource pack:", error);
-      }
-    }
-
-    loadResourcePack();
-
-    return () => {
-      canceled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (draftSearchTerm === searchTerm) {
@@ -257,22 +241,28 @@ function BrowseSchematics() {
     setEditingSchematic(null);
   }
 
-  const loadSchematicArrayBuffer = useCallback(async () => {
-    if (!demoSchematicId) {
-      throw new Error("No schematic ID provided");
-    }
+  const loadSchematicArrayBuffer = useCallback(
+    async (signal: AbortSignal) => {
+      if (!demoSchematicId) {
+        throw new Error("No schematic ID provided");
+      }
 
-    const response = await customFetch<Response>(
-      `/schematics/${demoSchematicId}/file`,
-      "GET",
-    );
+      const response = await customFetch<Response>(
+        `/schematics/${demoSchematicId}/file`,
+        "GET",
+        undefined,
+        {},
+        signal,
+      );
 
-    if (!(response.data instanceof Response) || !response.data.ok) {
-      throw new Error("Could not fetch schematic binary.");
-    }
+      if (!(response.data instanceof Response) || !response.data.ok) {
+        throw new Error("Could not fetch schematic binary.");
+      }
 
-    return response.data.arrayBuffer();
-  }, [demoSchematicId]);
+      return response.data.arrayBuffer();
+    },
+    [demoSchematicId],
+  );
 
   const hasSchematics = schematics.length > 0;
   const collectionFilterOptions = useMemo(
@@ -288,7 +278,8 @@ function BrowseSchematics() {
     [schematics, visibleCardsCount],
   );
   const hasMoreCardsToRender = visibleCardsCount < schematics.length;
-  const isCompactHeaderLayout = useMediaQuery("(max-width: 980px)");
+  const isSmallScreen = useMediaQuery("(max-width: 980px)");
+  const isCompactHeaderLayout = embedded || isSmallScreen;
   const filtersProps = {
     searchTerm: draftSearchTerm,
     selectedTags,
@@ -297,11 +288,16 @@ function BrowseSchematics() {
     onSearchTermChange: setDraftSearchTerm,
     onSelectedTagsChange: setSelectedTags,
     onSelectedCollectionIdsChange: setSelectedCollectionIds,
-    onClearFilters: clearFilters,
+    onClearFilters: () => {
+      setDraftSearchTerm("");
+      clearFilters();
+    },
   };
 
   return (
-    <section className="browse-schematics page-fade-in">
+    <section
+      className={`browse-schematics${embedded ? " browse-schematics--embedded" : " page-fade-in"}`}
+    >
       {!isCompactHeaderLayout && <BrowseFilters {...filtersProps} />}
 
       <main className="browse-schematics__content">
@@ -318,13 +314,17 @@ function BrowseSchematics() {
             </div>
           )}
 
-          <Text
-            className={`browse-schematics__title${
-              isCompactHeaderLayout ? " browse-schematics__title--compact" : ""
-            }`}
-          >
-            Browse Schematics
-          </Text>
+          {!embedded && (
+            <Text
+              className={`browse-schematics__title${
+                isCompactHeaderLayout
+                  ? " browse-schematics__title--compact"
+                  : ""
+              }`}
+            >
+              Browse Schematics
+            </Text>
+          )}
 
           <Group
             gap="xs"
@@ -406,6 +406,7 @@ function BrowseSchematics() {
         </div>
 
         <div className="browse-schematics__content-body" ref={contentRef}>
+          {folderContent}
           {error && (
             <Text
               className="browse-schematics__status browse-schematics__status--error"
@@ -497,6 +498,7 @@ function BrowseSchematics() {
           updateSchematicLocal(payload.schematicId, {
             name: payload.schematicName,
             tags: payload.tags,
+            tag_ids: payload.tag_ids,
             original_file_name: payload.originalFileName,
             blur_hash: payload.blurHash,
             ...imageUpdate,
@@ -511,13 +513,13 @@ function BrowseSchematics() {
             <div style={transitionStyles}>
               <ActionIcon
                 aria-label="Scroll list to top"
-                radius="xl"
-                size="lg"
+                radius="md"
+                size={44}
                 variant="filled"
                 className="browse-schematics__scroll-top-button"
                 onClick={handleScrollListToTop}
               >
-                <IconArrowUp size={18} />
+                <IconArrowUp size={21} stroke={2.25} />
               </ActionIcon>
             </div>
           )}
@@ -529,7 +531,6 @@ function BrowseSchematics() {
         onClose={() => setDemoModalOpen(false)}
         schematicName={demoSchematicName ?? "Schematic"}
         loadSchematicArrayBuffer={loadSchematicArrayBuffer}
-        resourcePackBlob={resourcePackBlob}
       />
     </section>
   );

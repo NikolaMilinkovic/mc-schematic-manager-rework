@@ -1,9 +1,14 @@
 @use "../../global/animations.scss" as animations;
 @use "../../global/side-panel.scss" as side-panel;
+@use "../../global/card.scss" as card;
 
 .browse-schematics {
   --page-gap: 20px;
-  --filters-width: 280px;
+  --filters-width: #{side-panel.$side-panel-width};
+
+  &:has(> .browse-schematics__filters [data-collapsed="true"]) {
+    --filters-width: #{side-panel.$side-panel-collapsed-width};
+  }
 
   position: relative;
   isolation: isolate;
@@ -38,6 +43,7 @@
   }
 
   &__filters {
+    @include side-panel.side-panel-resize(width);
     position: absolute;
     top: var(--page-gap);
     left: var(--page-gap);
@@ -47,6 +53,7 @@
 
   &__filters-panel {
     height: 100%;
+    overflow: hidden;
     @include side-panel.side-panel-shell(
       $surface-opacity: 65%,
       $border-color: var(--border-subtle),
@@ -54,10 +61,20 @@
     );
   }
 
+  &__filters-header {
+    @include side-panel.side-panel-header();
+  }
+
   &__filters-title {
-    color: var(--text-primary);
-    font-size: 1rem;
-    font-weight: 700;
+    @include side-panel.side-panel-title();
+  }
+
+  &__filters-collapse {
+    @include side-panel.side-panel-toggle();
+  }
+
+  &__filters-body {
+    @include side-panel.side-panel-content();
   }
 
   &__filters-label {
@@ -105,13 +122,12 @@
   }
 
   &__clear-button {
-    --button-color: var(--text-secondary);
-    --button-hover-color: var(--text-primary);
-    --button-hover: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
-    border: 1px solid var(--border-default);
+    @include card.card-button-base();
+    @include card.card-button-muted();
   }
 
   &__content {
+    @include side-panel.side-panel-resize(margin-left);
     height: 100%;
     margin-left: calc(var(--filters-width) + var(--page-gap) + 16px);
     padding-left: 8px;
@@ -209,10 +225,24 @@
 
   &__scroll-top-button {
     @include animations.interactive-hover-transition();
-    --ai-bg: var(--accent-primary);
-    --ai-hover: var(--accent-primary-hover);
-    color: var(--accent-primary-contrast);
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    border: 2px solid var(--border-default);
     box-shadow: 0 8px 20px color-mix(in srgb, var(--black) 26%, transparent);
+
+    &:hover {
+      background: var(--bg-overlay);
+      border-color: var(--border-strong);
+      color: var(--white);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--text-secondary);
+      outline-offset: 3px;
+    }
   }
 
   &__status {

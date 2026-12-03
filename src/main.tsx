@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import "@mantine/core/styles.css";
 import "react-toastify/dist/ReactToastify.css";
 import "./global/colors.scss";
+import "./global/typography.scss";
 import "./global/animations.scss";
 import "./global/buttons.scss";
 import "./global/inputs.scss";

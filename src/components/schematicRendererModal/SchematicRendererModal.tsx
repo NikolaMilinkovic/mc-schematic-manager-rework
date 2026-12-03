@@ -1,17 +1,34 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { FocusTrap } from "@mantine/core";
+import { useFocusReturn } from "@mantine/hooks";
 import type { SchematicRenderer as RendererType } from "schematic-renderer";
+import {
+  waitForPreviewDelay,
+  waitForPreviewFrame,
+  waitForPreviewMeshes,
+  waitForPreviewTask,
+} from "./preview-lifecycle";
+import {
+  DEFAULT_RESOURCE_PACK_PATH,
+  ensurePreviewTextures,
+  insetPreviewAtlasUVs,
+  loadPreviewPack,
+  loadVanillaPreviewPack,
+} from "./preview-resources";
+import {
+  getPreviewErrorMessage,
+  getPreviewLoadingMessage,
+} from "./preview-messages";
 import "./schematic-renderer-modal.scss";
 
 type SchematicRendererModalProps = {
   opened: boolean;
   onClose: () => void;
   schematicName: string;
-  loadSchematicArrayBuffer: () => Promise<ArrayBuffer>;
+  loadSchematicArrayBuffer: (signal: AbortSignal) => Promise<ArrayBuffer>;
   resourcePackBlob?: Blob | null;
 };
-
-const DEFAULT_RESOURCE_PACK_PATH = "/vendor/vanilla-resource-pack.zip";
 
 function disablePreviewHighlights(renderer: unknown): void {
   const rendererAny = renderer as {
@@ -129,34 +146,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-async function waitForEnabledPacks(
-  getEnabledPacks: () => Array<unknown>,
-  timeoutMs = 1200,
-  pollMs = 100,
-): Promise<Array<unknown>> {
-  const startedAt = Date.now();
-  let enabled = getEnabledPacks();
-
-  while (enabled.length === 0 && Date.now() - startedAt < timeoutMs) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, pollMs);
-    });
-    enabled = getEnabledPacks();
-  }
-
-  return enabled;
-}
-
-async function waitForAnimationFrames(frameCount = 1): Promise<void> {
+async function waitForAnimationFrames(
+  signal: AbortSignal,
+  frameCount = 1,
+): Promise<void> {
   for (let index = 0; index < frameCount; index += 1) {
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => resolve());
-    });
+    await waitForPreviewFrame(signal);
   }
 }
 
 async function waitForCanvasReady(
   canvas: HTMLCanvasElement,
+  signal: AbortSignal,
   timeoutMs = 3000,
   pollMs = 50,
 ): Promise<void> {
@@ -166,91 +167,18 @@ async function waitForCanvasReady(
     (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) &&
     Date.now() - startedAt < timeoutMs
   ) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, pollMs);
-    });
+    await waitForPreviewDelay(pollMs, signal);
   }
 }
 
-async function waitForSchematicMeshesReady(
+function getSchematicManager(
   renderer: RendererType,
-  timeoutMs = 20000,
-): Promise<void> {
-  const startedAt = Date.now();
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const schematics = renderer.schematicManager?.getAllSchematics?.() ?? [];
-    const firstSchematic = schematics[0] as
-      | {
-          getMeshes?: () => Promise<unknown>;
-          group?: { children?: unknown[] };
-        }
-      | undefined;
-
-    if (firstSchematic) {
-      if (firstSchematic.getMeshes) {
-        const getMeshesPromise = firstSchematic.getMeshes();
-        const getMeshesTimeout = new Promise<void>((resolve) => {
-          setTimeout(resolve, 1200);
-        });
-
-        await Promise.race([getMeshesPromise, getMeshesTimeout]);
-      }
-
-      if ((firstSchematic.group?.children?.length ?? 0) > 0) {
-        return;
-      }
-    }
-
-    await waitForAnimationFrames(1);
+): NonNullable<RendererType["schematicManager"]> {
+  const manager = renderer.schematicManager;
+  if (manager && typeof manager.loadSchematic === "function") {
+    return manager;
   }
-
-  throw new Error("Timed out waiting for schematic meshes to become ready");
-}
-
-type SchematicManagerForModal = {
-  loadSchematic: (name: string, buffer: ArrayBuffer) => Promise<void>;
-  removeAllSchematics?: () => Promise<void>;
-};
-
-async function waitForSchematicManager(
-  renderer: RendererType,
-  timeoutMs = 8000,
-  pollMs = 80,
-): Promise<SchematicManagerForModal> {
-  const startedAt = Date.now();
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const manager = renderer.schematicManager as
-      | SchematicManagerForModal
-      | undefined;
-
-    if (manager && typeof manager.loadSchematic === "function") {
-      return manager;
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, pollMs);
-    });
-  }
-
   throw new Error("Renderer schematic manager is not available.");
-}
-
-async function focusCameraWithRetry(renderer: RendererType): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await Promise.resolve(renderer.cameraManager?.focusOnSchematics?.());
-    await waitForAnimationFrames(2);
-
-    const schematics = renderer.schematicManager?.getAllSchematics?.() ?? [];
-    const firstSchematic = schematics[0] as
-      | { group?: { children?: unknown[] } }
-      | undefined;
-
-    if ((firstSchematic?.group?.children?.length ?? 0) > 0) {
-      return;
-    }
-  }
 }
 
 async function patchMissingBlockEntitiesTag(
@@ -346,11 +274,15 @@ function SchematicRendererModal({
 }: SchematicRendererModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<RendererType | null>(null);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
-    "idle",
-  );
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [status, setStatus] = useState<
+    "idle" | "loading" | "ready" | "empty" | "error"
+  >("idle");
   const [stage, setStage] = useState("idle");
   const [errorMessage, setErrorMessage] = useState("");
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [isResettingView, setIsResettingView] = useState(false);
+  const [resetFailed, setResetFailed] = useState(false);
 
   const [isVisible, setIsVisible] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -360,6 +292,52 @@ function SchematicRendererModal({
   const loadSchematicArrayBufferRef = useRef(loadSchematicArrayBuffer);
 
   const titleId = useId();
+  useFocusReturn({ opened: opened || isVisible });
+
+  useEffect(() => {
+    if (opened && isVisible)
+      closeButtonRef.current?.focus({ preventScroll: true });
+  }, [opened, isVisible]);
+
+  function retryPreview() {
+    closeButtonRef.current?.focus();
+    setStatus("loading");
+    setRetryAttempt((attempt) => attempt + 1);
+  }
+
+  async function resetView() {
+    const renderer = rendererRef.current;
+    if (!renderer || status !== "ready" || isResettingView) return;
+
+    setIsResettingView(true);
+    setResetFailed(false);
+    try {
+      await renderer.cameraManager.focusOnSchematics({
+        preserveCamera: false,
+        animationDuration: 0,
+      });
+    } catch (error) {
+      if (rendererRef.current === renderer) {
+        setResetFailed(true);
+        console.error("[SchematicRendererModal] Reset view failed", error);
+      }
+    } finally {
+      if (rendererRef.current === renderer) setIsResettingView(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!opened) return;
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", handleEscape, true);
+    return () => window.removeEventListener("keydown", handleEscape, true);
+  }, [opened, onClose]);
 
   useEffect(() => {
     loadSchematicArrayBufferRef.current = loadSchematicArrayBuffer;
@@ -452,14 +430,31 @@ function SchematicRendererModal({
     }
     hasInitializedForOpenRef.current = true;
 
-    let canceled = false;
+    const abortController = new AbortController();
+    const { signal } = abortController;
+    let rendererForRun: RendererType | null = null;
     const runId = ++runIdRef.current;
+
+    const disposeRenderer = () => {
+      const renderer = rendererForRun;
+      rendererForRun = null;
+      if (rendererRef.current === renderer) rendererRef.current = null;
+
+      try {
+        renderer?.dispose();
+      } catch (error) {
+        console.warn("[SchematicRendererModal] Renderer cleanup failed", error);
+      }
+    };
 
     async function initRenderer() {
       setStatus("loading");
+      setIsResettingView(false);
+      setResetFailed(false);
 
       let currentStage = "loading-renderer";
       const updateStage = (nextStage: string) => {
+        signal.throwIfAborted();
         currentStage = nextStage;
         setStage(nextStage);
       };
@@ -471,19 +466,18 @@ function SchematicRendererModal({
         });
       };
 
-      const throwIfCanceled = () => {
-        if (canceled) {
-          throw new Error("Renderer init canceled");
-        }
-      };
+      const throwIfCanceled = () => signal.throwIfAborted();
 
       updateStage("loading-renderer");
       setErrorMessage("");
       log("init start", { schematicName });
 
-      try {
+      const prepareRenderer = async () => {
         // Dynamic import to defer loading until modal opens
-        const { SchematicRenderer } = await import("schematic-renderer");
+        const { SchematicRenderer } = await waitForPreviewTask(
+          import("schematic-renderer"),
+          signal,
+        );
         throwIfCanceled();
 
         const canvas = canvasRef.current;
@@ -492,7 +486,7 @@ function SchematicRendererModal({
           throw new Error("Canvas ref not available.");
         }
 
-        await waitForCanvasReady(canvas);
+        await waitForCanvasReady(canvas, signal);
         throwIfCanceled();
 
         updateStage("constructing-renderer");
@@ -504,9 +498,16 @@ function SchematicRendererModal({
           {
             showGrid: false,
             enableDragAndDrop: false,
-            enableAdaptiveFPS: false,
+            enableAdaptiveFPS: true,
             targetFPS: 60,
-            idleFPS: 60,
+            // Keep animated textures moving without rendering an idle scene at 60 FPS.
+            idleFPS: 20,
+            idleThreshold: 1000,
+            rendererOptions: {
+              maxPixelRatio: 1.5,
+              antialias: true,
+              preserveDrawingBuffer: false,
+            },
             sidebarOptions: {
               enabled: false,
             },
@@ -519,25 +520,21 @@ function SchematicRendererModal({
           },
         );
 
-        rendererRef.current = renderer as RendererType;
+        rendererForRun = renderer;
+        rendererRef.current = renderer;
+        updateStage("initializing-renderer");
+        await waitForPreviewTask(
+          renderer.initializationPromise,
+          signal,
+          20000,
+          "Renderer initialization timed out after 20s",
+        );
+        throwIfCanceled();
         disablePreviewHighlights(renderer);
         applyPreviewLightingProfile(renderer);
         throwIfCanceled();
 
         updateStage("loading-resource-pack");
-        let packBlob = resourcePackBlob;
-        if (!packBlob) {
-          const packResponse = await fetch(DEFAULT_RESOURCE_PACK_PATH);
-          throwIfCanceled();
-          if (!packResponse.ok) {
-            throw new Error(
-              `Resource pack not found at ${DEFAULT_RESOURCE_PACK_PATH} (HTTP ${packResponse.status}).`,
-            );
-          }
-          packBlob = await packResponse.blob();
-          throwIfCanceled();
-        }
-
         if (!renderer.packs) {
           throw new Error("Renderer pack manager is not available.");
         }
@@ -545,9 +542,9 @@ function SchematicRendererModal({
         // Batch pack updates to avoid repeated expensive rebuild cascades.
         renderer.packs.setPackAutoRebuild?.(false);
 
-        const enabledBefore = await waitForEnabledPacks(() =>
-          renderer.packs.getEnabledPacks(),
-        );
+        // initializationPromise has already restored and loaded enabled packs.
+        const enabledBefore = renderer.packs.getEnabledPacks();
+        throwIfCanceled();
         if (enabledBefore.length > 0) {
           log("reusing auto-restored resource packs", {
             enabledPackCount: enabledBefore.length,
@@ -560,19 +557,33 @@ function SchematicRendererModal({
           );
 
           if (existingLocalPack?.id) {
-            await renderer.packs.enablePack?.(existingLocalPack.id);
+            await waitForPreviewTask(
+              Promise.resolve(
+                renderer.packs.enablePack?.(existingLocalPack.id),
+              ),
+              signal,
+            );
             throwIfCanceled();
             log("enabled existing local resource pack", {
               packId: existingLocalPack.id,
             });
           } else {
-            await renderer.packs.loadPackFromBlob(packBlob, "local-vanilla");
+            const packBlob =
+              resourcePackBlob ?? (await loadVanillaPreviewPack(signal));
+            throwIfCanceled();
+            await waitForPreviewTask(
+              loadPreviewPack(renderer.packs, packBlob),
+              signal,
+            );
             throwIfCanceled();
             log("fallback local resource pack loaded");
           }
 
           // Single explicit rebuild after all pack mutations above.
-          await renderer.packs.rebuildPackAtlas?.();
+          await waitForPreviewTask(
+            Promise.resolve(renderer.packs.rebuildPackAtlas?.()),
+            signal,
+          );
           throwIfCanceled();
         }
 
@@ -591,25 +602,44 @@ function SchematicRendererModal({
           );
         }
 
+        updateStage("validating-textures");
+        await ensurePreviewTextures(renderer, signal);
+        throwIfCanceled();
+        insetPreviewAtlasUVs(renderer.cubane.getAssetLoader());
+
         updateStage("fetching-schematic");
-        const schematicBuffer = await loadSchematicArrayBufferRef.current();
+        return renderer;
+      };
+
+      let schematicFailure: { error: unknown } | undefined;
+      try {
+        // Start the file request immediately, alongside module/renderer/pack setup.
+        const loadSchematic = loadSchematicArrayBufferRef.current;
+        const schematicBufferPromise = waitForPreviewTask(
+          Promise.resolve().then(() => {
+            throwIfCanceled();
+            return loadSchematic(signal);
+          }),
+          signal,
+        ).catch((error: unknown) => {
+          schematicFailure = { error };
+          throw error;
+        });
+        const [renderer, schematicBuffer] = await Promise.all([
+          prepareRenderer(),
+          schematicBufferPromise,
+        ]);
         throwIfCanceled();
         log("schematic buffer fetched", { bytes: schematicBuffer.byteLength });
-        let effectiveSchematicBuffer = schematicBuffer;
         const loadWithTimeout = async (buffer: ArrayBuffer) => {
-          const schematicManager = await waitForSchematicManager(
-            renderer as RendererType,
+          const schematicManager = getSchematicManager(renderer);
+          throwIfCanceled();
+          await waitForPreviewTask(
+            schematicManager.loadSchematic("demo", buffer),
+            signal,
+            20000,
+            "loadSchematic timed out after 20s",
           );
-
-          const loadPromise = schematicManager.loadSchematic("demo", buffer);
-
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            setTimeout(() => {
-              reject(new Error("loadSchematic timed out after 20s"));
-            }, 20000);
-          });
-
-          await Promise.race([loadPromise, timeoutPromise]);
         };
 
         updateStage("loading-schematic");
@@ -618,16 +648,18 @@ function SchematicRendererModal({
           throwIfCanceled();
           log("loadSchematic completed");
         } catch (schematicError) {
+          throwIfCanceled();
           if (shouldAttemptBlockEntitiesAutoHeal(schematicError)) {
             updateStage("repairing-schematic");
             log("attempting one-time BlockEntities auto-heal");
 
-            const patchedBuffer =
-              await patchMissingBlockEntitiesTag(schematicBuffer);
+            const patchedBuffer = await waitForPreviewTask(
+              patchMissingBlockEntitiesTag(schematicBuffer),
+              signal,
+            );
             throwIfCanceled();
 
             if (patchedBuffer) {
-              effectiveSchematicBuffer = patchedBuffer;
               updateStage("loading-schematic-retry");
               await loadWithTimeout(patchedBuffer);
               throwIfCanceled();
@@ -646,32 +678,19 @@ function SchematicRendererModal({
         }
 
         updateStage("waiting-mesh-build");
-        try {
-          await waitForSchematicMeshesReady(renderer as RendererType);
-        } catch (meshWaitError) {
-          const meshWaitErrorMessage = formatUnknownError(meshWaitError);
-          if (
-            !meshWaitErrorMessage.includes("Timed out waiting for schematic")
-          ) {
-            throw meshWaitError;
-          }
-
-          updateStage("recovering-mesh-build");
-          log("mesh readiness timed out, attempting one-time recovery");
-
-          await renderer.packs.rebuildPackAtlas?.();
-          throwIfCanceled();
-
-          const schematicManager = await waitForSchematicManager(
-            renderer as RendererType,
-          );
-          await schematicManager.removeAllSchematics?.();
-          throwIfCanceled();
-
-          await loadWithTimeout(effectiveSchematicBuffer);
-          throwIfCanceled();
-
-          await waitForSchematicMeshesReady(renderer as RendererType, 30000);
+        const schematic = getSchematicManager(renderer).getSchematic("demo");
+        if (!schematic) {
+          throw new Error("The schematic loaded without a preview object.");
+        }
+        // getMeshes waits for the entire build, including progressive scene uploads.
+        const meshes = await waitForPreviewMeshes(schematic, signal);
+        throwIfCanceled();
+        if (meshes.length === 0 || schematic.getTightBoundsMin() === null) {
+          disposeRenderer();
+          setStatus("empty");
+          updateStage("empty");
+          log("schematic has no visible blocks");
+          return;
         }
         throwIfCanceled();
         log("schematic meshes ready");
@@ -679,17 +698,27 @@ function SchematicRendererModal({
         updateStage("focusing-camera");
         // Re-apply after init path in case library recreated highlight manager.
         disablePreviewHighlights(renderer);
-        await focusCameraWithRetry(renderer as RendererType);
+        await waitForPreviewTask(
+          renderer.cameraManager.focusOnSchematics(),
+          signal,
+        );
+        await waitForAnimationFrames(signal, 2);
         throwIfCanceled();
         log("camera focus settled");
 
-        if (!canceled) {
+        if (!signal.aborted) {
           setStatus("ready");
           updateStage("ready");
           log("renderer ready");
         }
       } catch (error) {
-        if (!canceled) {
+        const wasCanceled = signal.aborted;
+        if (schematicFailure && error === schematicFailure.error) {
+          currentStage = "fetching-schematic";
+        }
+        abortController.abort();
+        disposeRenderer();
+        if (!wasCanceled) {
           setStatus("error");
           setStage(currentStage);
           setErrorMessage(formatUnknownError(error));
@@ -706,24 +735,15 @@ function SchematicRendererModal({
     initRenderer();
 
     return () => {
-      canceled = true;
+      abortController.abort();
       hasInitializedForOpenRef.current = false;
-
-      const renderer = rendererRef.current as any;
-      rendererRef.current = null;
-
-      try {
-        renderer?.dispose?.();
-        renderer?.destroy?.();
-      } catch {
-        // Modal only: teardown failures can be ignored.
-      }
+      disposeRenderer();
 
       setStatus("idle");
       setStage("idle");
       setErrorMessage("");
     };
-  }, [opened]);
+  }, [opened, retryAttempt]);
 
   useEffect(() => {
     if (!opened) {
@@ -746,55 +766,110 @@ function SchematicRendererModal({
     <div
       className={`schematic-renderer-modal${isClosing ? " schematic-renderer-modal--closing" : ""}`}
       role="presentation"
-      onClick={onClose}
+      onClick={opened ? onClose : undefined}
     >
-      <div
-        className={`schematic-renderer-modal__dialog${isClosing ? " schematic-renderer-modal__dialog--closing" : ""}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="schematic-renderer-modal__header">
-          <h2 id={titleId} className="schematic-renderer-modal__title">
-            3D Preview: {schematicName}
-          </h2>
-          <button
-            type="button"
-            className="schematic-renderer-modal__close"
-            onClick={onClose}
-            aria-label="Close preview"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="schematic-renderer-modal__viewport">
-          <canvas
-            ref={canvasRef}
-            className="schematic-renderer-modal__canvas"
-            aria-label="Schematic preview canvas"
-          />
-
-          {status !== "ready" && (
-            <div className="schematic-renderer-modal__overlay" role="status">
-              {status === "loading" && (
-                <div className="schematic-renderer-modal__loading">
-                  <div className="schematic-renderer-modal__spinner" />
-                  <span>Loading preview ({stage})...</span>
-                </div>
-              )}
-              {status === "error" && (
-                <div className="schematic-renderer-modal__error">
-                  <span>
-                    Failed to load preview at step: {stage}. {errorMessage}
-                  </span>
-                </div>
-              )}
+      <FocusTrap active={isVisible}>
+        <div
+          className={`schematic-renderer-modal__dialog${isClosing ? " schematic-renderer-modal__dialog--closing" : ""}`}
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!opened || undefined}
+          inert={!opened}
+          aria-labelledby={titleId}
+          tabIndex={-1}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="schematic-renderer-modal__header">
+            <h2 id={titleId} className="schematic-renderer-modal__title">
+              3D Preview: {schematicName}
+            </h2>
+            <div className="schematic-renderer-modal__actions">
+              <button
+                type="button"
+                className="schematic-renderer-modal__action"
+                onClick={resetView}
+                disabled={!opened || status !== "ready" || isResettingView}
+                aria-label="Reset camera view"
+              >
+                {isResettingView ? "Resetting..." : "Reset view"}
+              </button>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                className="schematic-renderer-modal__close"
+                onClick={onClose}
+                disabled={!opened}
+                aria-label="Close preview"
+                data-autofocus
+              >
+                ✕
+              </button>
             </div>
-          )}
+          </div>
+
+          <div
+            className="schematic-renderer-modal__viewport"
+            aria-busy={status === "loading"}
+          >
+            {resetFailed && (
+              <div className="schematic-renderer-modal__notice" role="alert">
+                Could not reset the view. Try again.
+              </div>
+            )}
+            <canvas
+              ref={canvasRef}
+              className="schematic-renderer-modal__canvas"
+              aria-label="Schematic preview canvas"
+              tabIndex={opened && status === "ready" ? 0 : -1}
+            />
+
+            {status !== "ready" && (
+              <div className="schematic-renderer-modal__overlay">
+                {status === "loading" && (
+                  <div
+                    className="schematic-renderer-modal__loading"
+                    role="status"
+                  >
+                    <div className="schematic-renderer-modal__spinner" />
+                    <span>{getPreviewLoadingMessage(stage)}</span>
+                  </div>
+                )}
+                {status === "error" && (
+                  <div className="schematic-renderer-modal__error" role="alert">
+                    <span>{getPreviewErrorMessage(stage)}</span>
+                    <button
+                      type="button"
+                      className="schematic-renderer-modal__action"
+                      onClick={retryPreview}
+                      disabled={!opened}
+                    >
+                      Retry preview
+                    </button>
+                    <details className="schematic-renderer-modal__details">
+                      <summary tabIndex={opened ? 0 : -1}>
+                        Technical details
+                      </summary>
+                      <p>
+                        Stage: {stage}. {errorMessage}
+                      </p>
+                    </details>
+                  </div>
+                )}
+                {status === "empty" && (
+                  <div
+                    className="schematic-renderer-modal__empty"
+                    role="status"
+                  >
+                    <span>
+                      This schematic has no visible blocks to preview.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </FocusTrap>
     </div>,
     document.body,
   );

@@ -73,6 +73,10 @@
     gap: 0.75rem;
   }
 
+  &__overlay[data-status="idle"] {
+    color: var(--text-muted);
+  }
+
   &__spinner {
     animation: spin 0.8s linear infinite;
     border: 3px solid color-mix(in srgb, var(--text-primary) 20%, transparent);

@@ -1,0 +1,63 @@
+@font-face {
+  font-family: "Inter Tight";
+  src: url("/fonts/intertight/variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sora";
+  src: url("/fonts/sora/variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+// Mantine theme is the single source for font stacks, including native elements.
+:root {
+  font-family: var(
+    --mantine-font-family,
+    "Inter Tight",
+    "Segoe UI",
+    sans-serif
+  );
+  --toastify-font-family: var(--mantine-font-family);
+}
+
+body {
+  font-family: var(
+    --mantine-font-family,
+    "Inter Tight",
+    "Segoe UI",
+    sans-serif
+  );
+}
+
+// Toastify injects its root defaults at runtime; scope the override to its host.
+.Toastify {
+  --toastify-font-family: var(--mantine-font-family);
+  font-family: var(--mantine-font-family);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+// Outrank the legacy element reset regardless of stylesheet loading order.
+html :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(
+    --mantine-font-family-headings,
+    "Sora",
+    "Inter Tight",
+    sans-serif
+  );
+  font-weight: var(--mantine-headings-font-weight, 600);
+}
+
+html :is(code, pre, kbd, samp) {
+  font-family: var(--mantine-font-family-monospace, monospace);
+}

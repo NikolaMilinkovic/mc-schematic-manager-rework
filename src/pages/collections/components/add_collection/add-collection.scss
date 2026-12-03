@@ -1,16 +1,21 @@
 @use "../../../../global/side-panel.scss" as side-panel;
+@use "../../../../global/card.scss" as card;
 
 .add-collection-panel {
   display: flex;
   flex-direction: column;
   gap: 14px;
 
+  &__header {
+    @include side-panel.side-panel-header();
+  }
+
   &__title {
-    color: var(--text-primary);
-    letter-spacing: 0.02em;
-    font-size: clamp(1rem, 1.6vw, 1.25rem);
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-default);
+    @include side-panel.side-panel-title();
+  }
+
+  &__collapse {
+    @include side-panel.side-panel-toggle();
   }
 
   &__hint {
@@ -19,6 +24,7 @@
   }
 
   &__form {
+    @include side-panel.side-panel-content();
     flex: 1;
   }
 
@@ -39,6 +45,8 @@
   }
 
   &__button {
+    @include card.card-button-base();
+    @include card.card-button-muted();
     width: 100%;
   }
 }

@@ -1,3 +1,5 @@
+@use "../../../../global/side-panel.scss" as side-panel;
+
 .create-schematic-modal {
   &__content {
     border: 1px solid var(--border-default);
@@ -74,11 +76,6 @@
     }
   }
 
-  &__hint {
-    color: var(--text-secondary);
-    margin-top: -0.2rem;
-  }
-
   &__layout {
     align-items: start;
     display: grid;
@@ -108,19 +105,45 @@
     margin: 0;
   }
 
-  &__field-label {
+  &__field-label,
+  .file-input__label,
+  .img-input__label,
+  .tags-input__label,
+  .collections-picker__label {
     color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+    margin: 0 0 8px;
   }
 
   &__field-input {
-    border-color: var(--border-default);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
+    @include side-panel.side-panel-input();
+  }
 
-    &:focus,
-    &:focus-within {
-      border-color: var(--border-focus);
+  &__field-input,
+  .file-input__input,
+  .img-input__trigger,
+  .tags-input__input,
+  .collections-picker__input {
+    border-radius: 6px;
+    font-size: 0.875rem;
+    color: var(--text-primary);
+    --input-placeholder-color: var(--text-muted);
+
+    &::placeholder {
+      color: var(--text-muted);
+      opacity: 1;
     }
+  }
+
+  .mantine-FileInput-placeholder,
+  .img-input__placeholder:not(.img-input__placeholder--has-file),
+  .collections-picker__input-field::placeholder,
+  .tags-input input::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
   }
 
   &__submit {

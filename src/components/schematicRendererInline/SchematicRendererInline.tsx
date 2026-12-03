@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { SchematicRenderer as RendererType } from "schematic-renderer";
+import { waitForPreviewTask } from "../schematicRendererModal/preview-lifecycle";
+import {
+  DEFAULT_RESOURCE_PACK_PATH,
+  ensurePreviewTextures,
+  insetPreviewAtlasUVs,
+  loadPreviewPack,
+  loadVanillaPreviewPack,
+} from "../schematicRendererModal/preview-resources";
 import "./schematic-renderer-inline.scss";
 
 type SchematicRendererInlineProps = {
@@ -7,8 +15,6 @@ type SchematicRendererInlineProps = {
   schematicName?: string;
   className?: string;
 };
-
-const DEFAULT_RESOURCE_PACK_PATH = "/vendor/vanilla-resource-pack.zip";
 
 function disablePreviewHighlights(renderer: unknown): void {
   const rendererAny = renderer as {
@@ -115,24 +121,6 @@ function shouldAttemptBlockEntitiesAutoHeal(error: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-async function waitForEnabledPacks(
-  getEnabledPacks: () => Array<unknown>,
-  timeoutMs = 1200,
-  pollMs = 100,
-): Promise<Array<unknown>> {
-  const startedAt = Date.now();
-  let enabled = getEnabledPacks();
-
-  while (enabled.length === 0 && Date.now() - startedAt < timeoutMs) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, pollMs);
-    });
-    enabled = getEnabledPacks();
-  }
-
-  return enabled;
 }
 
 async function waitForAnimationFrames(frameCount = 1): Promise<void> {
@@ -378,6 +366,8 @@ function SchematicRendererInline({
     }
 
     let canceled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     const runId = ++runIdRef.current;
     const fileSnapshot = schematicFile;
 
@@ -436,6 +426,14 @@ function SchematicRendererInline({
         );
 
         rendererRef.current = renderer as RendererType;
+        updateStage("initializing-renderer");
+        await waitForPreviewTask(
+          renderer.initializationPromise,
+          signal,
+          20000,
+          "Renderer initialization timed out after 20s",
+        );
+        throwIfCanceled();
         disablePreviewHighlights(renderer);
         applyPreviewLightingProfile(renderer);
         throwIfCanceled();
@@ -448,9 +446,7 @@ function SchematicRendererInline({
 
         renderer.packs.setPackAutoRebuild?.(false);
 
-        const enabledBefore = await waitForEnabledPacks(() =>
-          renderer.packs.getEnabledPacks(),
-        );
+        const enabledBefore = renderer.packs.getEnabledPacks();
 
         if (enabledBefore.length === 0) {
           const allPacks = renderer.packs.getAllPacks?.() ?? [];
@@ -463,19 +459,13 @@ function SchematicRendererInline({
             await renderer.packs.enablePack?.(existingLocalPack.id);
             throwIfCanceled();
           } else {
-            const packResponse = await fetch(DEFAULT_RESOURCE_PACK_PATH);
+            const packBlob = await loadVanillaPreviewPack(signal);
             throwIfCanceled();
 
-            if (!packResponse.ok) {
-              throw new Error(
-                `Resource pack not found at ${DEFAULT_RESOURCE_PACK_PATH} (HTTP ${packResponse.status}).`,
-              );
-            }
-
-            const packBlob = await packResponse.blob();
-            throwIfCanceled();
-
-            await renderer.packs.loadPackFromBlob(packBlob, "local-vanilla");
+            await waitForPreviewTask(
+              loadPreviewPack(renderer.packs, packBlob),
+              signal,
+            );
             throwIfCanceled();
           }
 
@@ -497,6 +487,11 @@ function SchematicRendererInline({
             `No enabled resource packs loaded from ${DEFAULT_RESOURCE_PACK_PATH}. Found: ${packSummary || "none"}.`,
           );
         }
+
+        updateStage("validating-textures");
+        await ensurePreviewTextures(renderer, signal);
+        throwIfCanceled();
+        insetPreviewAtlasUVs(renderer.cubane.getAssetLoader());
 
         updateStage("fetching-schematic");
         const schematicBuffer = await fileSnapshot.arrayBuffer();
@@ -603,6 +598,7 @@ function SchematicRendererInline({
 
     return () => {
       canceled = true;
+      controller.abort();
 
       const renderer = rendererRef.current as any;
       rendererRef.current = null;
@@ -642,7 +638,11 @@ function SchematicRendererInline({
         />
 
         {status !== "ready" && (
-          <div className="schematic-renderer-inline__overlay" role="status">
+          <div
+            className="schematic-renderer-inline__overlay"
+            role="status"
+            data-status={status}
+          >
             {status === "idle" && (
               <span>Select a schematic file to start 3D preview.</span>
             )}

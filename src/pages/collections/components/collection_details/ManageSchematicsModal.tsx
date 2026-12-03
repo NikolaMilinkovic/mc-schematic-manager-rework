@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionIcon,
   Badge,
@@ -18,165 +18,49 @@ import { IconSearch } from "@tabler/icons-react";
 import SchematicImage from "../../../../components/schematicImage/SchematicImage";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { useCollectionsStore } from "../../../../store/collections_store";
-import type { Schematic } from "../../../../store/schematic_store";
+import { useDebouncedValue } from "@mantine/hooks";
+import type { PickerSchematic } from "../../../../store/collections_store";
+import {
+  emptyMembershipDraft, rememberMembership, isDraftMember, toggleMembership,
+  discardUnavailableAdditions, MAX_MEMBERSHIP_CHANGES,
+} from "./membershipDraft";
 import "./manage-schematics-modal.scss";
 
 type ManageSchematicsModalProps = {
   opened: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
   collectionId: string;
   collectionName: string;
-  currentSchematicIds: string[];
 };
 
-function ManageSchematicsModal({
-  opened,
-  onClose,
-  onSuccess,
-  collectionId,
-  collectionName,
-  currentSchematicIds,
-}: ManageSchematicsModalProps) {
-  const fetchSchematicsForSelection = useCollectionsStore(
-    (state) => state.fetchSchematicsForSelection,
+function MembershipCheckboxIcon({ className }: { className: string }) {
+  return (
+    <svg
+      className={`${className} manage-schematics-modal__selection-icon`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path className="manage-schematics-modal__check" d="m5 12 4 4 10-10" fill="none" />
+      <path className="manage-schematics-modal__remove" d="m6 6 12 12M18 6 6 18" fill="none" />
+    </svg>
   );
-  const replaceCollectionSchematics = useCollectionsStore(
-    (state) => state.replaceCollectionSchematics,
-  );
+}
+
+function ManageSchematicsModal({ opened, onClose, collectionId, collectionName }: ManageSchematicsModalProps) {
   const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
-
-  const [schematics, setSchematics] = useState<Schematic[]>([]);
-  const [selectedSchematicIds, setSelectedSchematicIds] = useState<string[]>(
-    [],
-  );
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(100);
-  const [totalCount, setTotalCount] = useState(0);
-  const [draftSearch, setDraftSearch] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-
-  const requestIdRef = useRef(0);
-  const initialSelectedIds = useMemo(
-    () => Array.from(new Set(currentSchematicIds)),
-    [currentSchematicIds],
-  );
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
-  useEffect(() => {
-    if (!opened) {
-      return;
-    }
-
-    setSelectedSchematicIds(initialSelectedIds);
-    setDraftSearch("");
-    setSearchTerm("");
-    setPage(1);
-    setError(null);
-  }, [initialSelectedIds, opened]);
-
-  useEffect(() => {
-    if (!opened) {
-      return;
-    }
-
-    const normalizedSearch = draftSearch.trim();
-    if (normalizedSearch === searchTerm) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      setSearchTerm(normalizedSearch);
-      setPage(1);
-    }, 350);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [draftSearch, opened, searchTerm]);
-
-  useEffect(() => {
-    if (!opened) {
-      return;
-    }
-
-    const requestId = ++requestIdRef.current;
-    setIsLoading(true);
-    setError(null);
-
-    void (async () => {
-      const response = await fetchSchematicsForSelection({
-        page,
-        pageSize,
-        search: searchTerm,
-      });
-
-      if (requestId !== requestIdRef.current) {
-        return;
-      }
-
-      if (!response) {
-        setSchematics([]);
-        setTotalCount(0);
-        setIsLoading(false);
-        setError("Failed to load schematics. Please try again.");
-        return;
-      }
-
-      setSchematics(response.schematics);
-      setTotalCount(response.totalCount);
-      setPageSize(response.pageSize);
-      setIsLoading(false);
-      setError(null);
-    })();
-  }, [fetchSchematicsForSelection, opened, page, pageSize, searchTerm]);
-
-  function handleClose() {
-    if (isSubmitting) {
-      return;
-    }
-
-    onClose();
-  }
-
-  function toggleSchematicSelection(schematicId: string) {
-    setSelectedSchematicIds((currentIds) =>
-      currentIds.includes(schematicId)
-        ? currentIds.filter((id) => id !== schematicId)
-        : [...currentIds, schematicId],
-    );
-  }
-
-  async function handleSubmit() {
-    const result = await replaceCollectionSchematics({
-      collectionId,
-      schematicIds: selectedSchematicIds,
-    });
-
-    if (!result.success) {
-      popupMessage(result.message, "error");
-      return;
-    }
-
-    popupMessage(result.message, "success");
-    onClose();
-    onSuccess?.();
-  }
-
   return (
     <Modal
       opened={opened}
-      onClose={handleClose}
+      onClose={() => { if (!isSubmitting) onClose(); }}
       centered
       size="xl"
       radius="sm"
-      title={
-        <Title order={3} className="manage-schematics-modal__title">
-          Manage - {collectionName}
-        </Title>
-      }
+      title={<Title order={3} className="manage-schematics-modal__title">Manage - {collectionName}</Title>}
       classNames={{
         content: "manage-schematics-modal__content",
         header: "manage-schematics-modal__header",
@@ -184,11 +68,93 @@ function ManageSchematicsModal({
       }}
       closeButtonProps={{ disabled: isSubmitting }}
     >
+      {opened && <MembershipPickerSession key={collectionId} collectionId={collectionId} onClose={onClose} />}
+    </Modal>
+  );
+}
+
+// Mount a fresh draft on open/collection change, without resetting it on page
+// changes or parent rerenders. The Modal itself retains its close animation.
+function MembershipPickerSession({ collectionId, onClose }: Omit<ManageSchematicsModalProps, "opened" | "collectionName">) {
+  const fetchSchematicsForSelection = useCollectionsStore((state) => state.fetchSchematicsForSelection);
+  const updateCollectionMembership = useCollectionsStore((state) => state.updateCollectionMembership);
+  const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
+  const [schematics, setSchematics] = useState<PickerSchematic[]>([]);
+  const [draft, setDraft] = useState(emptyMembershipDraft);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [draftSearch, setDraftSearch] = useState("");
+  const [searchTerm] = useDebouncedValue(draftSearch.trim(), 350);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
+  const active = useRef(true);
+  const pageSize = 100;
+  const queryKey = JSON.stringify([page, searchTerm, loadAttempt]);
+  const isLoading = loadedQuery !== queryKey || draftSearch.trim() !== searchTerm;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const pendingCount = draft.added.size + draft.removed.size;
+
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchSchematicsForSelection({ collectionId, page, pageSize, search: searchTerm, signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
+      if (!response) {
+        setLoadError("Failed to load schematics. Retry or reload this page.");
+        setSchematics([]);
+      } else {
+        setLoadError(null);
+        setSchematics(response.schematics);
+        setTotalCount(response.totalCount);
+        setDraft((previous) => rememberMembership(previous, response.schematics));
+      }
+      setLoadedQuery(queryKey);
+    });
+    return () => controller.abort();
+  }, [collectionId, page, searchTerm, queryKey, fetchSchematicsForSelection]);
+
+  function toggleSchematicSelection(id: string) {
+    if (isSubmitting || isLoading) return;
+    setDraft((previous) => toggleMembership(previous, id) ?? previous);
+    setSaveNotice(null);
+  }
+
+  async function handleSubmit() {
+    if (isSubmitting || isLoading || loadError || !pendingCount) return;
+    const result = await updateCollectionMembership({
+      collectionId,
+      addedSchematicIds: [...draft.added],
+      removedSchematicIds: [...draft.removed],
+    });
+    if (!active.current) return;
+    if (!result.success) {
+      const unavailable = (result.invalidAddedSchematicIds || []).filter((id) => draft.added.has(id));
+      if (unavailable.length) {
+        setDraft((previous) => discardUnavailableAdditions(previous, unavailable));
+        const ids = new Set(unavailable);
+        setSchematics((previous) => previous.filter((item) => !ids.has(item._id)));
+      }
+      setSaveNotice(result.message);
+      return;
+    }
+    onClose();
+    popupMessage(result.message, result.refreshWarning ? "warning" : "success");
+  }
+
+  return (
+    <>
       <div className="manage-schematics-modal__filters">
         <div className="manage-schematics-modal__search-row">
           <TextInput
             value={draftSearch}
-            onChange={(event) => setDraftSearch(event.currentTarget.value)}
+            onChange={(event) => { setDraftSearch(event.currentTarget.value); setPage(1); }}
+            disabled={isSubmitting}
             placeholder="Search schematics"
             radius="sm"
             leftSection={<IconSearch size={16} />}
@@ -203,7 +169,7 @@ function ManageSchematicsModal({
               radius="sm"
               variant="subtle"
               aria-label="Previous page"
-              disabled={page <= 1 || isLoading}
+              disabled={page <= 1 || isLoading || isSubmitting}
               onClick={() => setPage(page - 1)}
               className="manage-schematics-modal__page-control"
             >
@@ -213,7 +179,7 @@ function ManageSchematicsModal({
               radius="sm"
               variant="subtle"
               aria-label="Next page"
-              disabled={page >= totalPages || isLoading}
+              disabled={page >= totalPages || isLoading || isSubmitting}
               onClick={() => setPage(page + 1)}
               className="manage-schematics-modal__page-control"
             >
@@ -224,9 +190,14 @@ function ManageSchematicsModal({
       </div>
 
       <div className="manage-schematics-modal__body-content">
-        {error && (
-          <Text className="manage-schematics-modal__error-text">{error}</Text>
+        {loadError && !isLoading && (
+          <Group>
+            <Text className="manage-schematics-modal__error-text">{loadError}</Text>
+            <Button onClick={() => setLoadAttempt((value) => value + 1)} disabled={isSubmitting}>Retry</Button>
+          </Group>
         )}
+        {saveNotice && <Text className="manage-schematics-modal__error-text">{saveNotice}</Text>}
+        {pendingCount >= MAX_MEMBERSHIP_CHANGES && <Text size="sm">500 changes pending. Save or undo changes before selecting more.</Text>}
 
         {isLoading ? (
           <Group
@@ -238,21 +209,24 @@ function ManageSchematicsModal({
         ) : schematics.length > 0 ? (
           <Stack gap="xs" className="manage-schematics-modal__list">
             {schematics.map((schematic) => {
-              const isSelected = selectedSchematicIds.includes(schematic._id);
+              const isSelected = isDraftMember(draft, schematic._id);
               return (
-                <button
+                <div
                   key={schematic._id}
-                  type="button"
+                  role="group"
+                  aria-disabled={isSubmitting}
                   className={`manage-schematics-modal__item${isSelected ? " manage-schematics-modal__item--selected" : ""}`}
                   onClick={() => toggleSchematicSelection(schematic._id)}
                 >
                   <Checkbox
+                    icon={MembershipCheckboxIcon}
                     checked={isSelected}
+                    disabled={isSubmitting}
+                    aria-label={`Include ${schematic.name} in collection`}
                     onChange={() => toggleSchematicSelection(schematic._id)}
                     onClick={(event) => event.stopPropagation()}
                     radius="sm"
                     className="manage-schematics-modal__checkbox"
-                    tabIndex={-1}
                   />
                   <HoverCard openDelay={120} closeDelay={80} shadow="md">
                     <HoverCard.Target>
@@ -308,7 +282,7 @@ function ManageSchematicsModal({
                       ))}
                     </Group>
                   </div>
-                </button>
+                </div>
               );
             })}
           </Stack>
@@ -327,6 +301,7 @@ function ManageSchematicsModal({
 
         <Group className="manage-schematics-modal__pagination" justify="center">
           <Pagination
+            disabled={isSubmitting || isLoading}
             total={totalPages}
             value={page}
             onChange={setPage}
@@ -340,24 +315,24 @@ function ManageSchematicsModal({
           className="manage-schematics-modal__actions"
         >
           <Text className="manage-schematics-modal__selected-text">
-            {selectedSchematicIds.length} selected (replacement set)
+            {draft.added.size} to add, {draft.removed.size} to remove
           </Text>
           <Group gap="sm">
             <Button
               variant="default"
               radius="sm"
-              onClick={handleClose}
+              onClick={onClose}
               disabled={isSubmitting}
             >
               Cancel
             </Button>
-            <Button radius="sm" onClick={handleSubmit} loading={isSubmitting}>
-              Save Selection
+            <Button className="ui-button-template ui-button-template--accent" radius="sm" onClick={handleSubmit} loading={isSubmitting} disabled={isLoading || Boolean(loadError) || !pendingCount}>
+              Save Changes
             </Button>
           </Group>
         </Group>
       </div>
-    </Modal>
+    </>
   );
 }
 

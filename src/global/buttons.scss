@@ -1,5 +1,66 @@
 @use "./animations.scss" as animations;
 
+// Navigation/sidebar controls and established item actions keep their own recipes.
+$preserved-buttons: ".library__rail *, .browse-schematics__filters *, .browse-filters__drawer *, .schematic-card *, .schematic-row *, .collection-card *, .collection-row *, .tag-settings__actions *";
+
+// Neutral secondary actions retain the accepted card-button surface.
+.ui-icon-button-template.ui-icon-button-template--neutral,
+.app-button.app-button--secondary:not(:where(#{$preserved-buttons})):not(
+    .ui-button-template--accent
+  ):not([class*="--danger"]) {
+  @include animations.interactive-hover-transition();
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+
+  &:hover:not(:disabled):not([data-disabled]),
+  &:active:not(:disabled):not([data-disabled]) {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+    background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
+  }
+}
+
+// Accent actions share neutral surfaces; green content and borders carry intent.
+.ui-button-template.ui-button-template--accent,
+.app-button.app-button--accent:not(:where(#{$preserved-buttons})):not(
+    [class*="--danger"]
+  ) {
+  @include animations.interactive-hover-transition();
+  color: var(--accent-primary);
+  border: 1px solid var(--border-accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+
+  &:hover:not(:disabled):not([data-disabled]),
+  &:active:not(:disabled):not([data-disabled]) {
+    color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
+  }
+}
+
+// Green outlines identify selected page numbers, not ordinary actions.
+.mantine-Pagination-control[data-active] {
+  color: var(--white);
+  border: 1px solid var(--accent-primary);
+  background: transparent;
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
+  }
+}
+
+.app-button:not(:where(#{$preserved-buttons})) {
+  &:disabled,
+  &[data-disabled] {
+    opacity: 0.45;
+  }
+  &[data-loading] .mantine-Button-inner {
+    opacity: 0;
+  }
+}
+
 .ui-button-template {
   @include animations.interactive-hover-transition();
   border: 1px solid var(--border-default);

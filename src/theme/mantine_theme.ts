@@ -1,4 +1,4 @@
-import { createTheme } from "@mantine/core";
+import { Button, createTheme } from "@mantine/core";
 
 const emerald = [
   "#f0fdf4",
@@ -78,6 +78,19 @@ export const appTheme = createTheme({
   black: "#050607",
   white: "#e8ecef",
   defaultRadius: "sm",
+  components: {
+    Button: Button.extend({
+      classNames: (_theme, props) => {
+        const intent =
+          props.color && ["red", "redstone"].includes(props.color)
+            ? "custom"
+            : !props.variant || props.variant === "filled"
+              ? "accent"
+              : "secondary";
+        return { root: `app-button app-button--${intent}` };
+      },
+    }),
+  },
   fontFamily: '"Inter Tight", "Segoe UI", sans-serif',
   headings: {
     fontFamily: '"Sora", "Inter Tight", "Segoe UI", sans-serif',

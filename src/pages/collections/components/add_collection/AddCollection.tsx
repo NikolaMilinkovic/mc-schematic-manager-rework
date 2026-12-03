@@ -1,18 +1,30 @@
-import { useEffect, useState } from "react";
-import { Button, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useTagsStore } from "../../../../store/tags_store";
+import { useId, useState } from "react";
+import {
+  ActionIcon,
+  Button,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
+import { IconChevronRight, IconChevronLeft } from "@tabler/icons-react";
 import { popupMessage } from "../../../../lib/popupMessage";
-import customFetch from "../../../../lib/custom_fetch";
 import { compressImage, encodeToBlurHash } from "../../../../lib/imageUtils";
-import { useCollectionsStore } from "../../../../store/collections_store";
+import {
+  useCollectionsStore,
+  type Collection,
+} from "../../../../store/collections_store";
 import ImgInput from "../../../upload_schematics/components/imgInput/ImgInput";
 import TagsInput from "../../../upload_schematics/components/tagsInput/TagsInput";
 import "./add-collection.scss";
 
 type AddCollectionProps = {
-  onSuccess?: () => void;
+  onSuccess?: (collection?: Collection) => void;
+  onCollapse?: () => void;
+  parentId?: string | null;
 };
-
-type TagsResponse = Array<{ tags: string[] }>;
 
 function uniqueTags(tags: string[]): string[] {
   return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
@@ -31,27 +43,25 @@ async function toBase64(file: Blob): Promise<string> {
   });
 }
 
-function AddCollection({ onSuccess }: AddCollectionProps) {
+function AddCollection({
+  onSuccess,
+  onCollapse,
+  parentId,
+}: AddCollectionProps) {
   const createCollection = useCollectionsStore(
     (state) => state.createCollection,
   );
   const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
+  const [sidebarExpanded, setSidebarExpanded] = useLocalStorage<boolean>({
+    key: "collection-add-expanded",
+    defaultValue: true,
+    getInitialValueInEffect: false,
+  });
+  const expanded = Boolean(onCollapse) || sidebarExpanded;
+  const contentId = useId();
   const [name, setName] = useState("");
   const [tags, setTags] = useState<string[]>([]);
-  const [tagAutocomplete, setTagAutocomplete] = useState<string[]>([]);
   const [imageFile, setImageFile] = useState<File | null>(null);
-
-  useEffect(() => {
-    async function fetchTags() {
-      const res = await customFetch<TagsResponse>("/schematics/tags", "GET");
-      const firstEntry = res.data[0];
-      if (firstEntry?.tags) {
-        setTagAutocomplete(uniqueTags(firstEntry.tags));
-      }
-    }
-
-    void fetchTags();
-  }, []);
 
   function resetForm() {
     setName("");
@@ -84,15 +94,11 @@ function AddCollection({ onSuccess }: AddCollectionProps) {
       return;
     }
 
-    if (normalizedTags.length < 1) {
-      popupMessage("Please provide at least one collection tag.", "error");
-      return;
-    }
-
     try {
       const formData = new FormData();
       formData.append("collection_name", normalizedName);
-      formData.append("collection_tags", normalizedTags.join(","));
+      if (parentId !== undefined) formData.append("parent_id", parentId ?? "");
+      formData.append("tag_ids", JSON.stringify(normalizedTags));
 
       if (imageFile) {
         const compressedImage = await compressImage(imageFile);
@@ -108,13 +114,15 @@ function AddCollection({ onSuccess }: AddCollectionProps) {
 
       const result = await createCollection(formData);
       if (!result.success) {
+        if (result.code === "TAG_SELECTION_UNAVAILABLE")
+          void useTagsStore.getState().fetchTags();
         popupMessage(result.message, "error");
         return;
       }
 
       popupMessage(result.message, "success");
       resetForm();
-      onSuccess?.();
+      onSuccess?.(result.data);
     } catch (error) {
       popupMessage(
         error instanceof Error
@@ -126,11 +134,33 @@ function AddCollection({ onSuccess }: AddCollectionProps) {
   }
 
   return (
-    <div className="add-collection-panel">
-      <Title order={3} className="add-collection-panel__title">
-        Add New Collection
-      </Title>
+    <div className="add-collection-panel" data-collapsed={!expanded}>
+      <div className="add-collection-panel__header">
+        <Title order={3} className="add-collection-panel__title">
+          Add New Collection
+        </Title>
+        <ActionIcon
+          variant="subtle"
+          radius="sm"
+          className="add-collection-panel__collapse"
+          onClick={onCollapse ?? (() => setSidebarExpanded((value) => !value))}
+          aria-label={
+            expanded ? "Collapse add collection" : "Expand add collection"
+          }
+          aria-expanded={expanded}
+          aria-controls={contentId}
+        >
+          {expanded ? (
+            <IconChevronLeft size={16} />
+          ) : (
+            <IconChevronRight size={16} />
+          )}
+        </ActionIcon>
+      </div>
       <form
+        id={contentId}
+        inert={!expanded}
+        aria-hidden={!expanded}
         className="add-collection-panel__form"
         onSubmit={handleSubmit}
         onDrop={(event) => {
@@ -166,11 +196,7 @@ function AddCollection({ onSuccess }: AddCollectionProps) {
             placeholder="Click to upload image"
           />
 
-          <TagsInput
-            tags={tags}
-            setTags={setTags}
-            autocomplete={tagAutocomplete}
-          />
+          <TagsInput tags={tags} setTags={setTags} />
 
           <Button
             type="submit"

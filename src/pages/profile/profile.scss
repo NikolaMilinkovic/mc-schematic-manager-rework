@@ -16,6 +16,8 @@
     overflow-x: hidden;
     align-self: stretch;
     scrollbar-gutter: stable;
+    // Composite scrolling separately from the blurred, blended background glows.
+    transform: translateZ(0);
   }
 }
 
@@ -122,22 +124,7 @@
   }
 
   &__submit {
-    @include animations.interactive-hover-transition();
     min-width: 160px;
-    border: 1px solid var(--border-accent);
-    background: color-mix(in srgb, var(--accent-primary) 70%, transparent);
-    color: var(--accent-primary-contrast);
-
-    &:hover:not(:disabled),
-    &:focus-visible:not(:disabled),
-    &:active:not(:disabled) {
-      background: color-mix(
-        in srgb,
-        var(--accent-primary-hover) 76%,
-        transparent
-      );
-      color: var(--accent-primary-contrast);
-    }
   }
 
   &__section-title {

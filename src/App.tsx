@@ -10,14 +10,13 @@ import Login from "./pages/login/Login";
 import Register from "./pages/register/Register";
 import ResetPassword from "./pages/reset_password/ResetPassword";
 import ResetNewPassword from "./pages/reset_password_input_new/ResetNewPassword";
-import BrowseSchematics from "./pages/browse_schematics/BrowseSchematics";
+import Library, { LegacyCollectionRedirect } from "./pages/library/Library";
 import Navbar from "./components/navbar/Navbar";
 import UploadSchematic from "./pages/upload_schematics/UploadSchematic";
 import { Bounce, ToastContainer } from "react-toastify";
 import { useThemeContext } from "./store/theme_context";
-import Collections from "./pages/collections/Collections";
-import CollectionDetails from "./pages/collections/components/collection_details/CollectionDetails";
 import Profile from "./pages/profile/Profile";
+import Tags from "./pages/tags/Tags";
 
 type StackGuardProps = {
   redirectTo: string;
@@ -129,15 +128,24 @@ function App() {
         {/* AUTHENTICATED ROUTES */}
         <Route element={<AuthenticatedStack />}>
           <Route element={<AuthenticatedLayout />}>
-            <Route path="/" element={<BrowseSchematics />} />
-            <Route path="/collections" element={<Collections />} />
-            <Route path="/collections/:id" element={<CollectionDetails />} />
+            <Route path="/" element={<Library restore />} />
+            <Route path="/library" element={<Library />} />
+            <Route path="/library/collections/:id" element={<Library />} />
+            <Route
+              path="/collections"
+              element={<Navigate to="/library" replace />}
+            />
+            <Route
+              path="/collections/:id"
+              element={<LegacyCollectionRedirect />}
+            />
             <Route path="/upload-schematic" element={<UploadSchematic />} />
             <Route
               path="/edit-schematic/:id"
               element={<PlaceholderPage title="Edit Schematic" />}
             />
             <Route path="/profile/:id" element={<Profile />} />
+            <Route path="/settings/tags" element={<Tags />} />
           </Route>
         </Route>
 

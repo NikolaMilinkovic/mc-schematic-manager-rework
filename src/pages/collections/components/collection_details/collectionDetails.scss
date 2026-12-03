@@ -32,7 +32,20 @@
     }
 
     &::after {
+      // Static gradients keep the accents without filtered, animated layers.
       background:
+        radial-gradient(
+          ellipse 360px 360px at calc(100% - 160px) 100px,
+          color-mix(in srgb, var(--accent-gold) 12%, transparent) 0%,
+          color-mix(in srgb, var(--accent-gold) 6%, transparent) 24%,
+          transparent 72%
+        ),
+        radial-gradient(
+          ellipse 360px 360px at 160px calc(100% - 100px),
+          color-mix(in srgb, var(--accent-cyan) 12%, transparent) 0%,
+          color-mix(in srgb, var(--accent-cyan) 5%, transparent) 38%,
+          transparent 74%
+        ),
         linear-gradient(
           165deg,
           color-mix(in srgb, var(--bg-canvas) 82%, transparent),
@@ -50,51 +63,10 @@
     z-index: 2;
   }
 
-  &__glow {
-    position: absolute;
-    width: 560px;
-    height: 560px;
-    border-radius: 999px;
-    filter: blur(95px);
-    opacity: 0.52;
-    mix-blend-mode: screen;
-    animation: collection-details-glow-drift 14s ease-in-out infinite alternate;
-
-    &--right {
-      right: -120px;
-      top: -140px;
-      background: radial-gradient(
-        circle at 42% 42%,
-        color-mix(in srgb, var(--accent-gold) 24%, transparent) 0%,
-        color-mix(in srgb, var(--accent-gold) 12%, transparent) 24%,
-        transparent 72%
-      );
-    }
-
-    &--left {
-      left: -140px;
-      bottom: -160px;
-      background: radial-gradient(
-        circle at 56% 54%,
-        color-mix(in srgb, var(--accent-cyan) 24%, transparent) 0%,
-        color-mix(in srgb, var(--accent-cyan) 10%, transparent) 38%,
-        transparent 74%
-      );
-      animation-delay: 1.6s;
-    }
-  }
-
   &__content {
     height: 100%;
     display: flex;
     flex-direction: column;
-  }
-
-  &__back-button {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    flex: 0 0 34px;
   }
 
   &__editor-title,
@@ -520,7 +492,7 @@
     justify-content: center;
     border: 1px dashed var(--border-default);
     border-radius: 10px;
-    background: color-mix(in srgb, var(--bg-elevated) 68%, transparent);
+    background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
   }
 
   &__pagination {
@@ -715,15 +687,5 @@
     &__drawer-content {
       padding: 12px;
     }
-  }
-}
-
-@keyframes collection-details-glow-drift {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-
-  100% {
-    transform: translate3d(0, -12px, 0) scale(1.04);
   }
 }
