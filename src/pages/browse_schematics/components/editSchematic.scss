@@ -43,26 +43,6 @@
     padding-top: 0.9rem;
   }
 
-  &__close-button {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    border: 1px solid var(--border-default);
-    border-radius: 8px;
-    color: var(--text-secondary);
-    background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
-
-    &:hover {
-      color: var(--text-primary);
-      border-color: var(--border-strong);
-      background: color-mix(in srgb, var(--bg-overlay) 84%, transparent);
-    }
-
-    &:disabled {
-      opacity: 0.5;
-    }
-  }
-
   &__fields {
     min-width: 0;
   }

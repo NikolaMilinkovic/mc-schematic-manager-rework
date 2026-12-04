@@ -196,6 +196,15 @@ async function assertFloorSampling(page, selector, name) {
       });
     });
     await page.goto(base + "/library", { waitUntil: "networkidle0" });
+    const previewAction = await page.$eval(".schematic-row", row => {
+      const button = row.querySelector('[aria-label="Open 3D demo"]');
+      return { inActions: Boolean(button.closest(".schematic-row__actions")),
+        inImage: Boolean(button.closest(".schematic-row__image-wrap")),
+        width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height };
+    });
+    assert.equal(previewAction.inActions, true);
+    assert.equal(previewAction.inImage, false);
+    assert.ok(previewAction.width >= 30 && previewAction.height >= 28);
     for (let run = 0; run < 3; run++) {
       if (run === 1) await poisonAtlas(page);
       if (run === 2)
@@ -216,7 +225,12 @@ async function assertFloorSampling(page, selector, name) {
             );
           };
         });
-      await page.click('[aria-label="Open 3D demo"]');
+      if (run === 0) {
+        await page.focus('[aria-label="Open 3D demo"]');
+        await page.keyboard.press("Enter");
+      } else {
+        await page.click('[aria-label="Open 3D demo"]');
+      }
       await page.waitForFunction(
         () =>
           document.querySelector(".schematic-renderer-modal__canvas")

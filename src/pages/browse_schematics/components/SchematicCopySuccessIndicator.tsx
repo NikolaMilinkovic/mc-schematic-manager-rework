@@ -3,45 +3,43 @@ import "./schematic-copy-success-indicator.scss";
 
 type SchematicCopySuccessIndicatorProps = {
   visible: boolean;
+  persistent?: boolean;
 };
 
 const EXIT_ANIMATION_MS = 220;
 
 export default function SchematicCopySuccessIndicator({
   visible,
+  persistent = false,
 }: SchematicCopySuccessIndicatorProps) {
-  const [isMounted, setIsMounted] = useState(visible);
-  const [isExiting, setIsExiting] = useState(false);
-
-  useEffect(() => {
-    if (visible) {
-      setIsMounted(true);
-      setIsExiting(false);
-      return;
-    }
-
-    if (!isMounted) {
-      return;
-    }
-
-    setIsExiting(true);
-    const timeoutId = window.setTimeout(() => {
-      setIsMounted(false);
-      setIsExiting(false);
-    }, EXIT_ANIMATION_MS);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [visible, isMounted]);
-
-  if (!isMounted) {
-    return null;
+  const [display, setDisplay] = useState({
+    visible,
+    mounted: visible,
+    exiting: false,
+  });
+  if (display.visible !== visible) {
+    setDisplay({
+      visible,
+      mounted: visible || display.mounted,
+      exiting: !visible && display.mounted,
+    });
   }
+  useEffect(() => {
+    if (display.visible || !display.mounted) return;
+    const timeoutId = window.setTimeout(() => {
+      setDisplay((previous) =>
+        previous.visible
+          ? previous
+          : { ...previous, mounted: false, exiting: false },
+      );
+    }, EXIT_ANIMATION_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [display.visible, display.mounted]);
+  if (!display.mounted) return null;
 
   return (
     <div
-      className={`schematic-copy-success${isExiting ? " schematic-copy-success--exit" : ""}`}
+      className={`schematic-copy-success${persistent ? " schematic-copy-success--persistent" : ""}${display.exiting ? " schematic-copy-success--exit" : ""}`}
       aria-hidden="true"
     >
       <div className="schematic-copy-success__backdrop" />

@@ -4,12 +4,11 @@ import {
   ActionIcon,
   Button,
   Stack,
-  Text,
   TextInput,
   Title,
 } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
-import { IconChevronRight, IconChevronLeft } from "@tabler/icons-react";
+import { IconChevronRight, IconChevronLeft, IconX } from "@tabler/icons-react";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { compressImage, encodeToBlurHash } from "../../../../lib/imageUtils";
 import {
@@ -142,15 +141,16 @@ function AddCollection({
         <ActionIcon
           variant="subtle"
           radius="sm"
-          className="add-collection-panel__collapse"
+          className={`add-collection-panel__collapse${onCollapse ? " ui-close-button" : ""}`}
+          disabled={Boolean(onCollapse) && isSubmitting}
           onClick={onCollapse ?? (() => setSidebarExpanded((value) => !value))}
           aria-label={
-            expanded ? "Collapse add collection" : "Expand add collection"
+            onCollapse ? "Close add collection" : expanded ? "Collapse add collection" : "Expand add collection"
           }
-          aria-expanded={expanded}
+          aria-expanded={onCollapse ? undefined : expanded}
           aria-controls={contentId}
         >
-          {expanded ? (
+          {onCollapse ? <IconX size={18} /> : expanded ? (
             <IconChevronLeft size={16} />
           ) : (
             <IconChevronRight size={16} />
@@ -171,10 +171,6 @@ function AddCollection({
         onPaste={(event) => routeDroppedFile(event.clipboardData.files)}
       >
         <Stack gap="md">
-          <Text className="add-collection-panel__hint" size="sm">
-            Drag and drop an image file, or paste from clipboard.
-          </Text>
-
           <TextInput
             label="Collection name"
             placeholder="Enter collection name"

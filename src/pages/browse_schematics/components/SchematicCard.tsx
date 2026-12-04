@@ -1,64 +1,61 @@
 import {
   memo,
-  type KeyboardEvent,
-  type MouseEvent,
+  useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
+  type MouseEvent,
 } from "react";
-import { Button, Card, Group, Stack, Text } from "@mantine/core";
+import { Card, Menu, Portal, Text } from "@mantine/core";
 import {
+  IconCheck,
+  IconCube,
   IconDownload,
   IconEdit,
   IconTrash,
-  IconCube,
+  IconFolderMinus,
 } from "@tabler/icons-react";
 import { Blurhash } from "react-blurhash";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import ActionConfirmModal from "../../../components/actionConfirmModal/ActionConfirmModal";
 import SchematicImage from "../../../components/schematicImage/SchematicImage";
 import type { Schematic } from "../../../store/schematic_store";
 import { selectActiveUser, useUserStore } from "../../../store/user_store";
+import { popupMessage } from "../../../lib/popupMessage";
+import {
+  refreshSchematicWorkspace,
+  runSchematicBulkAction,
+} from "../../../lib/schematicBulkActions";
+import {
+  libraryAccountKey,
+  useLibraryStore,
+} from "../../../store/library_store";
 import SchematicCopySuccessIndicator from "./SchematicCopySuccessIndicator";
+import { useHoldSelection } from "./useHoldSelection";
+import type { SchematicDrag } from "../../library/schematicDragContext";
 import {
   copySchematicStringAction,
-  deleteSchematicAction,
   downloadSchematicAction,
-  removeSchematicFromCollectionAction,
 } from "./methods/schematic-card-methods";
 import "./schematic-card.scss";
 
-type SchematicPermissionKey =
-  | "get_schematic"
-  | "edit_schematic"
-  | "download_schematic"
-  | "remove_schematic";
-
-type PermissionShape = {
-  permissions?: {
-    schematic?: Partial<Record<SchematicPermissionKey, boolean>>;
-  };
-};
-
 type SchematicCardProps = {
   schematic: Schematic;
-  onRemoved?: (schematicId: string) => void;
+  onRemoved?: (schematicId: string) => void | Promise<unknown>;
   collectionId?: string;
   onOpenDemo?: (schematicId: string, schematicName: string) => void;
   onEdit?: (schematic: Schematic) => void;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onSelect?: (schematic: Schematic, toggle?: boolean) => void;
+  actionsDisabled?: boolean;
+  interactionScope?: string;
+  onUncertain?: () => void;
+  selectionDrag?: SchematicDrag;
 };
-
-function hasSchematicPermission(
-  activeUser: unknown,
-  permission: SchematicPermissionKey,
-): boolean {
-  if (!activeUser || typeof activeUser !== "object") {
-    return false;
-  }
-
-  const permissions = (activeUser as PermissionShape).permissions;
-  return Boolean(permissions?.schematic?.[permission]);
-}
 
 function SchematicCard({
   schematic,
@@ -66,57 +63,224 @@ function SchematicCard({
   collectionId,
   onOpenDemo,
   onEdit,
+  selectionMode = false,
+  selected = false,
+  onSelect,
+  actionsDisabled = false,
+  interactionScope = "",
+  onUncertain,
+  selectionDrag,
 }: SchematicCardProps) {
   const activeUser = useUserStore(selectActiveUser);
-  const [copied, setCopied] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmMode, setConfirmMode] = useState<"delete" | "remove">("delete");
-  const [isBusy, setIsBusy] = useState(false);
-  const revealFrameRef = useRef<number | null>(null);
-  const imageUrl = schematic.image?.url ?? null;
-
-  const blurHash = schematic.blur_hash?.hash?.trim() ?? "";
-  const hasBlurHash = blurHash.length > 0;
-  const blurWidth = schematic.blur_hash?.width ?? 32;
-  const blurHeight = schematic.blur_hash?.height ?? 32;
-
-  const canGetSchematic = hasSchematicPermission(activeUser, "get_schematic");
-  const canEditSchematic = hasSchematicPermission(activeUser, "edit_schematic");
-  const canDownloadSchematic = hasSchematicPermission(
-    activeUser,
-    "download_schematic",
-  );
-  const canRemoveSchematic = hasSchematicPermission(
-    activeUser,
-    "remove_schematic",
-  );
-  const isDeleteMode = confirmMode === "delete";
-  const isImageLoaded = Boolean(imageUrl && imageLoaded);
-
-  useEffect(() => {
-    if (revealFrameRef.current !== null) {
-      window.cancelAnimationFrame(revealFrameRef.current);
-      revealFrameRef.current = null;
-    }
-    setImageLoaded(false);
-  }, [imageUrl]);
-
-  useEffect(() => {
-    return () => {
-      if (revealFrameRef.current !== null) {
-        window.cancelAnimationFrame(revealFrameRef.current);
+  const navigate = useNavigate();
+  const permissions = activeUser?.permissions as
+    | {
+        schematic?: Record<string, boolean>;
+        collection?: Record<string, boolean>;
       }
-    };
-  }, []);
-
-  function openConfirm(mode: "delete" | "remove") {
-    setConfirmMode(mode);
-    setConfirmOpen(true);
+    | undefined;
+  const canCopy = Boolean(permissions?.schematic?.get_schematic);
+  const canEdit = Boolean(permissions?.schematic?.edit_schematic);
+  const canDownload = Boolean(permissions?.schematic?.download_schematic);
+  const canDelete = Boolean(permissions?.schematic?.remove_schematic);
+  const canRemove = Boolean(
+    collectionId && permissions?.collection?.edit_collection,
+  );
+  const [copied, setCopied] = useState(false);
+  const [loadedImage, setLoadedImage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<"delete" | "remove" | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const menuDropdown = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const copy = useRef({
+    generation: 0,
+    controller: null as AbortController | null,
+    timer: null as number | null,
+  });
+  const mounted = useRef(false);
+  const actionPending = useRef(false);
+  const imageUrl = schematic.image?.url ?? null;
+  const blurHash = schematic.blur_hash?.hash?.trim() ?? "";
+  const isImageLoaded = Boolean(imageUrl && loadedImage === imageUrl);
+  const copyScope = `${interactionScope}:${selectionMode}`;
+  const [lastCopyScope, setLastCopyScope] = useState(copyScope);
+  if (lastCopyScope !== copyScope) {
+    setLastCopyScope(copyScope);
+    setCopied(false);
+    setMenu(null);
+    setConfirm(null);
   }
 
+  const invalidateCopy = useCallback(() => {
+    copy.current.generation++;
+    copy.current.controller?.abort();
+    if (copy.current.timer !== null) window.clearTimeout(copy.current.timer);
+    copy.current.timer = null;
+  }, []);
+  function cancelCopy() {
+    invalidateCopy();
+    setCopied(false);
+  }
+  const hold = useHoldSelection(
+    () => onSelect?.(schematic),
+    actionsDisabled || busy,
+    copyScope,
+  );
+  useLayoutEffect(() => {
+    mounted.current = true;
+    invalidateCopy();
+    return () => {
+      mounted.current = false;
+      invalidateCopy();
+    };
+  }, [copyScope, invalidateCopy]);
+  useEffect(() => {
+    if (!menu) return;
+    const frame = requestAnimationFrame(() =>
+      menuDropdown.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+        ?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [menu]);
+
+  function openMenu(x?: number, y?: number) {
+    if (actionsDisabled || busy) return;
+    hold.cancel();
+    const bounds = primary.current?.getBoundingClientRect();
+    setMenu({ x: x ?? bounds?.left ?? 0, y: y ?? bounds?.bottom ?? 0 });
+  }
+  function closeMenu() {
+    setMenu(null);
+    primary.current?.focus({ preventScroll: true });
+  }
+  async function handleCopy() {
+    if (!canCopy || actionsDisabled || busy) return;
+    cancelCopy();
+    const generation = copy.current.generation;
+    const controller = new AbortController();
+    copy.current.controller = controller;
+    const isCurrent = () =>
+      mounted.current && generation === copy.current.generation;
+    const success = await copySchematicStringAction(schematic._id, {
+      signal: controller.signal,
+      isCurrent,
+    });
+    if (success && isCurrent() && !selectionMode) {
+      setCopied(true);
+      copy.current.timer = window.setTimeout(() => {
+        if (isCurrent()) setCopied(false);
+      }, 900);
+    }
+  }
+  function handlePrimaryClick(event: MouseEvent<HTMLButtonElement>) {
+    if (hold.consumeClick(event.detail)) return;
+    if (actionsDisabled || busy) return;
+    if (selectionMode) onSelect?.(schematic, true);
+    else if (canCopy) void handleCopy();
+    else openMenu();
+  }
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (
+      event.key === "ContextMenu" ||
+      (event.shiftKey && event.key === "F10")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      openMenu();
+    }
+  }
+  function requestConfirm(mode: "delete" | "remove") {
+    cancelCopy();
+    setConfirmError(null);
+    setConfirm(mode);
+  }
+  async function handleConfirm() {
+    if (!confirm || actionPending.current || actionsDisabled) return;
+    actionPending.current = true;
+    setBusy(true);
+    const actionGeneration = copy.current.generation;
+    const account = libraryAccountKey();
+    const epoch = useLibraryStore.getState().accountEpoch;
+    const list = card.current?.closest<HTMLElement>("[data-schematic-list]");
+    const buttons = [
+      ...(list?.querySelectorAll<HTMLButtonElement>(
+        ".schematic-card__primary",
+      ) ?? []),
+    ];
+    const index = buttons.indexOf(primary.current!);
+    const nextId = buttons[index + 1]?.dataset.schematicId,
+      previousId = buttons[index - 1]?.dataset.schematicId;
+    try {
+      const result = await runSchematicBulkAction({
+        action: confirm,
+        ids: [schematic._id],
+        scope: interactionScope,
+        generation: 0,
+        sourceCollectionId: collectionId,
+      });
+      if (!mounted.current || actionGeneration !== copy.current.generation) {
+        if (
+          account === libraryAccountKey() &&
+          epoch === useLibraryStore.getState().accountEpoch &&
+          result.outcome !== "rejected"
+        )
+          await refreshSchematicWorkspace(account);
+        return;
+      }
+      if (result.outcome === "unknown") {
+        setConfirm(null);
+        onUncertain?.();
+        popupMessage(result.message, "error");
+      } else if (
+        result.outcome === "committed" ||
+        result.failed.some(
+          (item) => item.id === schematic._id && item.code === "UNAVAILABLE",
+        )
+      ) {
+        setConfirm(null);
+        popupMessage(
+          result.warnings.length
+            ? `${result.message} Image cleanup needs attention.`
+            : result.message,
+          result.outcome === "committed"
+            ? result.warnings.length
+              ? "warning"
+              : "success"
+            : "error",
+        );
+        await onRemoved?.(schematic._id);
+        requestAnimationFrame(() => {
+          if (!list?.isConnected) return;
+          const candidates = [
+            ...list.querySelectorAll<HTMLButtonElement>(
+              ".schematic-card__primary",
+            ),
+          ];
+          (
+            candidates.find(
+              (button) => button.dataset.schematicId === nextId,
+            ) ??
+            candidates.find(
+              (button) => button.dataset.schematicId === previousId,
+            ) ??
+            list
+          ).focus({ preventScroll: true });
+        });
+      } else setConfirmError(result.message);
+    } finally {
+      actionPending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function handleDownload() {
-    setIsBusy(true);
+    if (actionsDisabled || busy || actionPending.current) return;
+    actionPending.current = true;
+    setBusy(true);
     try {
       await downloadSchematicAction({
         schematicId: schematic._id,
@@ -124,131 +288,84 @@ function SchematicCard({
         originalFileName: schematic.original_file_name,
       });
     } finally {
-      setIsBusy(false);
+      actionPending.current = false;
+      if (mounted.current) setBusy(false);
     }
-  }
-
-  async function handleGetSchematic() {
-    setIsBusy(true);
-    try {
-      const copiedSchematic = await copySchematicStringAction(schematic._id);
-      if (copiedSchematic) {
-        setCopied(true);
-        setTimeout(() => {
-          setCopied(false);
-        }, 900);
-      }
-    } finally {
-      setIsBusy(false);
-    }
-  }
-
-  function handleCardClick(event: MouseEvent<HTMLDivElement>) {
-    if (!canGetSchematic || isBusy) {
-      return;
-    }
-
-    const target = event.target;
-    if (target instanceof Element && target.closest("button, a")) {
-      return;
-    }
-
-    void handleGetSchematic();
-  }
-
-  function handleCardKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!canGetSchematic || isBusy) {
-      return;
-    }
-
-    if (event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-
-    event.preventDefault();
-    void handleGetSchematic();
-  }
-
-  async function handleDeleteSchematic() {
-    setIsBusy(true);
-    try {
-      const deleted = await deleteSchematicAction(schematic._id);
-      if (deleted) {
-        onRemoved?.(schematic._id);
-        setConfirmOpen(false);
-      }
-    } finally {
-      setIsBusy(false);
-    }
-  }
-
-  async function handleRemoveFromCollection() {
-    if (!collectionId) {
-      return;
-    }
-
-    setIsBusy(true);
-    try {
-      const removedFromCollection = await removeSchematicFromCollectionAction(
-        schematic._id,
-        collectionId,
-      );
-      if (removedFromCollection) {
-        onRemoved?.(schematic._id);
-        setConfirmOpen(false);
-      }
-    } finally {
-      setIsBusy(false);
-    }
-  }
-
-  function handleConfirmAction() {
-    if (confirmMode === "delete") {
-      void handleDeleteSchematic();
-      return;
-    }
-
-    void handleRemoveFromCollection();
   }
 
   return (
     <>
       <ActionConfirmModal
-        opened={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={handleConfirmAction}
-        title={isDeleteMode ? "Delete Schematic" : "Remove From Collection"}
-        description={
-          isDeleteMode
-            ? "This will permanently delete the schematic. This action cannot be undone."
-            : "This will only remove the schematic from the current collection."
+        opened={Boolean(confirm)}
+        onClose={() => {
+          if (!busy) setConfirm(null);
+        }}
+        onConfirm={() => void handleConfirm()}
+        title={
+          confirm === "delete" ? "Delete schematic" : "Remove from collection"
         }
-        confirmLabel={isDeleteMode ? "Delete" : "Remove"}
-        isLoading={isBusy}
+        description={
+          confirm === "delete"
+            ? "This permanently deletes the schematic from the library and every collection. This action cannot be undone."
+            : "This only removes the schematic from the current collection. The file is kept."
+        }
+        confirmLabel={confirm === "delete" ? "Delete" : "Remove"}
+        isLoading={busy}
+        error={confirmError}
       />
       <Card
-        className={`schematic-card${canGetSchematic ? " schematic-card--clickable" : ""}`}
+        ref={card}
+        className={`schematic-card schematic-card--clickable${selected && selectionMode ? " schematic-card--selected" : ""}`}
         radius="sm"
         p="md"
-        onClick={handleCardClick}
-        onKeyDown={handleCardKeyDown}
-        role={canGetSchematic ? "button" : undefined}
-        tabIndex={canGetSchematic ? 0 : undefined}
       >
-        <SchematicCopySuccessIndicator visible={copied} />
-
-        <Text className="schematic-card__title">{schematic.name}</Text>
-
+        <button
+          type="button"
+          ref={primary}
+          className="schematic-card__primary"
+          data-schematic-id={schematic._id}
+          aria-label={`${selectionMode ? (selected ? "Unselect" : "Select") : canCopy ? "Copy" : "Actions for"} ${schematic.name}`}
+          aria-describedby={titleId}
+          aria-pressed={selectionMode ? selected : undefined}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menu)}
+          aria-disabled={actionsDisabled || busy}
+          onClick={handlePrimaryClick}
+          onKeyDown={handleKeyDown}
+          draggable={selected && Boolean(selectionDrag) && !actionsDisabled && !busy}
+          onDragStart={(event) => {
+            hold.cancel();
+            if (!selected || actionsDisabled || busy || !selectionDrag) event.preventDefault();
+            else selectionDrag.start(event, collectionId);
+          }}
+          onDragEnd={() => {
+            hold.cancel();
+            selectionDrag?.end();
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            if (hold.isTouchPress()) return;
+            openMenu(event.clientX, event.clientY);
+          }}
+          {...hold.handlers}
+        />
+        <SchematicCopySuccessIndicator
+          visible={selectionMode ? selected : copied}
+          persistent={selectionMode}
+        />
+        <Text id={titleId} className="schematic-card__title">
+          {schematic.name}
+        </Text>
         <div className="schematic-card__image-wrap">
-          {hasBlurHash && (
+          {blurHash && (
             <div
               className={`schematic-card__blurhash${isImageLoaded ? " schematic-card__blurhash--hidden" : ""}`}
               aria-hidden="true"
             >
               <Blurhash
                 hash={blurHash}
-                width={blurWidth}
-                height={blurHeight}
+                width={schematic.blur_hash?.width ?? 32}
+                height={schematic.blur_hash?.height ?? 32}
                 resolutionX={32}
                 resolutionY={32}
                 punch={1}
@@ -261,23 +378,8 @@ function SchematicCard({
               imageUrl={imageUrl}
               alt={`${schematic.name} preview`}
               className={`schematic-card__image${isImageLoaded ? " schematic-card__image--loaded" : ""}`}
-              onLoad={() => {
-                if (revealFrameRef.current !== null) {
-                  window.cancelAnimationFrame(revealFrameRef.current);
-                }
-
-                revealFrameRef.current = window.requestAnimationFrame(() => {
-                  setImageLoaded(true);
-                  revealFrameRef.current = null;
-                });
-              }}
-              onError={() => {
-                if (revealFrameRef.current !== null) {
-                  window.cancelAnimationFrame(revealFrameRef.current);
-                  revealFrameRef.current = null;
-                }
-                setImageLoaded(false);
-              }}
+              onLoad={() => setLoadedImage(imageUrl)}
+              onError={() => setLoadedImage(null)}
               loading="lazy"
             />
           ) : (
@@ -285,113 +387,107 @@ function SchematicCard({
               No preview image
             </div>
           )}
-          {onOpenDemo && (
-            <button
-              type="button"
-              className="schematic-card__demo-button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenDemo(schematic._id, schematic.name);
-              }}
-              aria-label="Open 3D demo"
-              title="Open 3D demo"
-            >
-              <IconCube size={18} />
-            </button>
-          )}
         </div>
-
-        <Stack gap={8} mt="sm" className="schematic-card__actions">
-          {canGetSchematic && (
-            <Button
-              radius="xs"
-              variant="subtle"
-              onClick={(event) => {
-                event.stopPropagation();
-                void handleGetSchematic();
+        {onOpenDemo && (
+          <button
+            type="button"
+            className="schematic-card__demo-button"
+            onClick={() => onOpenDemo(schematic._id, schematic.name)}
+            aria-label={`Open 3D preview for ${schematic.name}`}
+            title="Open 3D preview"
+          >
+            <IconCube size={18} />
+          </button>
+        )}
+      </Card>
+      <Menu
+        opened={Boolean(menu)}
+        onChange={(opened) => {
+          if (!opened) closeMenu();
+        }}
+        withinPortal
+        width={260}
+        classNames={{
+          dropdown: "schematic-context-menu",
+          item: "schematic-context-menu__item",
+        }}
+        position="bottom-start"
+        floatingStrategy="fixed"
+        offset={0}
+        middlewares={{ flip: false, shift: false }}
+        returnFocus={false}
+        trapFocus
+        zIndex={400}
+      >
+        <Portal>
+          <Menu.Target>
+            <span
+              aria-hidden="true"
+              style={{
+                position: "fixed",
+                left: menu?.x ?? 0,
+                top: menu?.y ?? 0,
+                width: 0,
+                height: 0,
+                pointerEvents: "none",
               }}
-              loading={isBusy}
-              className="schematic-card__button schematic-card__button--get"
+            />
+          </Menu.Target>
+        </Portal>
+        <Menu.Dropdown
+          ref={menuDropdown}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Menu.Item
+            leftSection={<IconCheck size={16} />}
+            disabled={actionsDisabled || busy}
+            onClick={() => onSelect?.(schematic)}
+          >
+            Select
+          </Menu.Item>
+          {canEdit && (
+            <Menu.Item
+              leftSection={<IconEdit size={16} />}
+              disabled={actionsDisabled || busy}
+              onClick={() =>
+                onEdit
+                  ? onEdit(schematic)
+                  : navigate(`/edit-schematic/${schematic._id}`)
+              }
             >
-              {copied ? "Copied to clipboard" : "Get schematic"}
-            </Button>
+              Edit
+            </Menu.Item>
           )}
-
-          <Group grow gap={8}>
-            {canEditSchematic &&
-              (onEdit ? (
-                <Button
-                  radius="xs"
-                  variant="subtle"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onEdit(schematic);
-                  }}
-                  className="schematic-card__button schematic-card__button--muted"
-                >
-                  <IconEdit size={15} />
-                </Button>
-              ) : (
-                <Button
-                  radius="xs"
-                  variant="subtle"
-                  component={Link}
-                  to={`/edit-schematic/${schematic._id}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                  }}
-                  className="schematic-card__button schematic-card__button--muted"
-                >
-                  <IconEdit size={15} />
-                </Button>
-              ))}
-            {canDownloadSchematic && (
-              <Button
-                radius="xs"
-                variant="subtle"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void handleDownload();
-                }}
-                loading={isBusy}
-                className="schematic-card__button schematic-card__button--muted"
-              >
-                <IconDownload size={15} />
-              </Button>
-            )}
-            {canRemoveSchematic && (
-              <Button
-                radius="xs"
-                variant="subtle"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openConfirm("delete");
-                }}
-                disabled={isBusy}
-                className="schematic-card__button schematic-card__button--danger"
-              >
-                <IconTrash size={15} />
-              </Button>
-            )}
-          </Group>
-
-          {collectionId && canRemoveSchematic && (
-            <Button
-              radius="xs"
-              variant="subtle"
-              leftSection={<IconTrash size={15} />}
-              onClick={(event) => {
-                event.stopPropagation();
-                openConfirm("remove");
-              }}
-              disabled={isBusy}
-              className="schematic-card__button schematic-card__button--danger"
+          {canDownload && (
+            <Menu.Item
+              leftSection={<IconDownload size={16} />}
+              disabled={actionsDisabled || busy}
+              onClick={() => void handleDownload()}
+            >
+              Download
+            </Menu.Item>
+          )}
+          {canRemove && (
+            <Menu.Item
+              leftSection={<IconFolderMinus size={16} />}
+              disabled={actionsDisabled || busy}
+              onClick={() => requestConfirm("remove")}
             >
               Remove from collection
-            </Button>
+            </Menu.Item>
           )}
-        </Stack>
-      </Card>
+          {canDelete && (
+            <Menu.Item
+              color="red"
+              leftSection={<IconTrash size={16} />}
+              disabled={actionsDisabled || busy}
+              onClick={() => requestConfirm("delete")}
+            >
+              Delete
+            </Menu.Item>
+          )}
+        </Menu.Dropdown>
+      </Menu>
     </>
   );
 }

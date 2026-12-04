@@ -44,12 +44,21 @@ export async function downloadSchematicAction({
 
 export async function copySchematicStringAction(
   schematicId: string,
+  options: { signal?: AbortSignal; isCurrent?: () => boolean } = {},
 ): Promise<boolean> {
+  const isCurrent = () =>
+    !options.signal?.aborted && (options.isCurrent?.() ?? true);
   try {
+    if (!isCurrent()) return false;
     const response = await customFetch<Response>(
       `/schematics/${schematicId}/fawe-string`,
       "GET",
+      undefined,
+      {},
+      options.signal,
     );
+    if (!isCurrent()) return false;
+    if (response.status >= 400) throw new Error("Schematic copy failed.");
 
     let displayUrl = "";
     if (response.data instanceof Response) {
@@ -58,15 +67,18 @@ export async function copySchematicStringAction(
       displayUrl = response.data;
     }
 
+    if (!isCurrent()) return false;
     if (!displayUrl.trim()) {
       popupMessage("Failed to get schematic string.", "error");
       return false;
     }
 
     await navigator.clipboard.writeText(displayUrl);
+    if (!isCurrent()) return false;
     popupMessage("Schematic copied to clipboard.", "success");
     return true;
   } catch {
+    if (!isCurrent()) return false;
     popupMessage("Failed to copy schematic string.", "error");
     return false;
   }

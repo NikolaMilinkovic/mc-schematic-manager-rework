@@ -178,6 +178,26 @@
   &__root-link {
     margin-bottom: 8px;
   }
+  &__folder-link,
+  &__folder-tile {
+    &[data-drop-allowed] {
+      border-style: dashed;
+      border-color: var(--border-accent);
+    }
+    &[data-drop-active] {
+      color: var(--accent-primary);
+      border-style: solid;
+      border-color: var(--border-focus);
+      background: var(--accent-primary-soft);
+      outline: 1px solid var(--border-focus);
+      outline-offset: 1px;
+    }
+    .library__drop-label {
+      flex: 0 0 auto;
+      font-size: 0.75rem;
+      color: var(--accent-primary);
+    }
+  }
   &__workspace {
     display: flex;
     flex-direction: column;
@@ -352,6 +372,27 @@
   &__modal-title {
     color: var(--text-primary);
     font-weight: 700;
+  }
+}
+
+.schematic-drag-preview {
+  position: fixed;
+  top: -10000px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-focus);
+  border-radius: 6px;
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.schematic-card__primary[draggable="true"],
+.schematic-row__primary[draggable="true"] {
+  cursor: grab;
+  &:active {
+    cursor: grabbing;
   }
 }
 

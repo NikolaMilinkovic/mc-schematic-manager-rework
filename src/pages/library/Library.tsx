@@ -40,6 +40,8 @@ import BrowseSchematics from "../browse_schematics/BrowseSchematics";
 import CollectionDetails from "../collections/components/collection_details/CollectionDetails";
 import AddCollection from "../collections/components/add_collection/AddCollection";
 import LibraryFolderSearch from "./LibraryFolderSearch";
+import SchematicDragProvider from "./SchematicDragProvider";
+import SchematicCollectionLink from "./SchematicCollectionLink";
 import {
   collectionAncestors,
   collectionChildren,
@@ -98,7 +100,8 @@ function FolderBranch({
         ) : (
           <span className="library__tree-spacer" />
         )}
-        <Link
+        <SchematicCollectionLink
+          collectionId={node._id}
           to={collectionPath(node._id)}
           onClick={onNavigate}
           title={node.name}
@@ -111,7 +114,7 @@ function FolderBranch({
             <IconFolder size={16} />
           )}
           <span>{node.name}</span>
-        </Link>
+        </SchematicCollectionLink>
       </div>
       {children.length > 0 && open && (
         <ul id={contentId} className="library__tree-children">
@@ -146,10 +149,9 @@ export default function Library({ restore = false }: { restore?: boolean }) {
   const epoch = useLibraryStore((state) => state.accountEpoch);
   const account = useUserStore((state) => state.activeUser);
   return (
-    <LibraryWorkspace
-      key={`${String(account?._id)}:${epoch}`}
-      restore={restore}
-    />
+    <SchematicDragProvider key={`${String(account?._id)}:${epoch}`}>
+      <LibraryWorkspace restore={restore} />
+    </SchematicDragProvider>
   );
 }
 
@@ -302,7 +304,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
           <ActionIcon
             variant="subtle"
             radius="sm"
-            className="library__rail-toggle"
+            className={`library__rail-toggle${inDrawer ? " ui-close-button" : ""}`}
             aria-label={
               inDrawer
                 ? "Close collections"
@@ -372,15 +374,16 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
     <section className="library__folders" aria-label="Child collections">
       <div className="library__folder-grid">
         {children.map((node) => (
-          <Link
+          <SchematicCollectionLink
             key={node._id}
+            collectionId={node._id}
             to={collectionPath(node._id)}
             className="library__folder-tile"
             title={node.name}
           >
             <IconFolder size={20} />
             <span>{node.name}</span>
-          </Link>
+          </SchematicCollectionLink>
         ))}
       </div>
     </section>

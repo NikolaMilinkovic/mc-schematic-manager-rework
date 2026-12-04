@@ -38,7 +38,7 @@ type SchematicsState = {
   currentPage: number;
   pageSize: number;
   totalCount: number;
-  fetchSchematics: (page?: number) => Promise<void>;
+  fetchSchematics: (page?: number) => Promise<boolean>;
   setSearchTerm: (term: string) => void;
   setSelectedTags: (tags: string[]) => void;
   setSelectedCollectionIds: (collectionIds: string[]) => void;
@@ -88,7 +88,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
       pageSize,
       currentPage,
     } = get();
-    const targetPage = page ?? currentPage;
+    let targetPage = page ?? currentPage;
 
     set({ isLoading: true, error: null });
 
@@ -110,12 +110,26 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         params.set("collections", selectedCollectionIds.join(","));
       }
 
-      const response = await customFetch<SchematicsPageResponse>(
+      let response = await customFetch<SchematicsPageResponse>(
         `/schematics?${params.toString()}`,
         "GET",
       );
 
-      if (requestId !== latestSchematicRequest) return;
+      if (requestId !== latestSchematicRequest) return false;
+
+      const lastPage = Math.max(
+        1,
+        Math.ceil((response.data?.totalCount ?? 0) / pageSize),
+      );
+      if (response.status < 400 && targetPage > lastPage) {
+        targetPage = lastPage;
+        params.set("page", String(targetPage));
+        response = await customFetch<SchematicsPageResponse>(
+          `/schematics?${params.toString()}`,
+          "GET",
+        );
+        if (requestId !== latestSchematicRequest) return false;
+      }
 
       if (response.status >= 400) {
         set({
@@ -123,7 +137,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
           isLoading: false,
           error: "Failed to load schematics. Please try again.",
         });
-        return;
+        return false;
       }
 
       const fetchedSchematics = Array.isArray(response.data?.schematics)
@@ -137,13 +151,15 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         isLoading: false,
         error: null,
       });
+      return true;
     } catch {
-      if (requestId !== latestSchematicRequest) return;
+      if (requestId !== latestSchematicRequest) return false;
       set({
         schematics: [],
         isLoading: false,
         error: "Failed to load schematics. Please try again.",
       });
+      return false;
     }
   },
   setSearchTerm: (term) => {

@@ -1,6 +1,8 @@
 # Minecraft Schematic Manager Context
 
-Updated: 2026-12-03. Based on current source in both repositories, including uncommitted work. The tag phase is implemented, migrated on the configured database, and verified through authenticated read API smoke checks. Other hosting environments were not deployed.
+Updated: 2026-12-04. Based on current source in both repositories, including uncommitted work. The tag phase is implemented, migrated on the configured database, and verified through authenticated read API smoke checks. Other hosting environments were not deployed.
+
+Card context menus and bulk selection are implemented locally in both repositories. Selected cards retain the copy-success overlay/checkmark with a green border; whole-card clicks toggle selection except 3D preview. Bulk delete, collection add/remove/move, and bounded ZIP download are covered by isolated DB and mock-backed browser tests. See [usage, verification, and rollout](schematic-card-selection.md). These changes are not deployed; all API processes must use the coordinated backend before bulk writes are enabled. Rows also have a far-right checkbox and a subtle green selected highlight. A 0.4-second mouse/touch hold selects cards or rows; selection mode and its translucent single-row toolbar end automatically when selection is empty.
 
 Phase 2 is complete: unified library, nested collections, folder sidebar, breadcrumbs/history, and scoped last-location restoration. Local frontend/API are updated and passed read-only UI/API smoke checks; no hierarchy migration or live asset/collection data writes were needed. See the [plan](../../mc-schematic-manager-server/docs/plans/library-structure.md), [review](../../mc-schematic-manager-server/docs/plans/library-structure-adversarial-review.md), and [runbook](../../mc-schematic-manager-server/docs/collection-hierarchy.md). Read [STYLE_REFERENCE.md](STYLE_REFERENCE.md) before further UI work. Browse Schematics remains the accepted visual reference. Phase 3 is next; remote hosting was not deployed.
 
@@ -14,12 +16,12 @@ Keep future discussions focused on convenient storage, organization, discovery, 
 
 ## Repositories and stack
 
-| Part | Location | Main technologies |
-| --- | --- | --- |
-| Frontend | `/ddisk/personal-repos/mc-schematic-manager-rework` | React 19, TypeScript, Vite 8, Mantine 9, Sass, Zustand, React Router 7. |
-| Backend | `/ddisk/personal-repos/mc-schematic-manager-server` | Node.js, Express 4, Mongoose 8, MongoDB. CommonJS modules. |
-| Browser preview | Frontend | `schematic-renderer` pinned to `1.1.25`, Three.js, `nbtify`. |
-| External services | Backend | S3 for schematic images; Cloudinary for collection/profile images; external FAWE upload service; email for password reset. OpenAI endpoint also exists. |
+| Part              | Location                                            | Main technologies                                                                                                                                       |
+| ----------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend          | `/ddisk/personal-repos/mc-schematic-manager-rework` | React 19, TypeScript, Vite 8, Mantine 9, Sass, Zustand, React Router 7.                                                                                 |
+| Backend           | `/ddisk/personal-repos/mc-schematic-manager-server` | Node.js, Express 4, Mongoose 8, MongoDB. CommonJS modules.                                                                                              |
+| Browser preview   | Frontend                                            | `schematic-renderer` pinned to `1.1.25`, Three.js, `nbtify`.                                                                                            |
+| External services | Backend                                             | S3 for schematic images; Cloudinary for collection/profile images; external FAWE upload service; email for password reset. OpenAI endpoint also exists. |
 
 Frontend calls the API through `src/lib/custom_fetch.ts`, using `VITE_BACKEND_URL`. Zustand stores hold schematic, collection, and user state. User state and selected UI preferences persist in localStorage.
 
@@ -37,7 +39,7 @@ Login uses Passport Local and bcrypt. Owners log in with email; managed studio u
 - Search names/tags; filter by tags and collections. Tags match any selected tag; selected collections match assets belonging to any selected collection. Different filter categories combine.
 - Open a stored asset in an interactive 3D preview; upload forms also offer inline preview of the chosen local file.
 - Download the original file, preserving its original filename when available.
-- “Get schematic” copies a generated FAWE command to clipboard. Clicking an eligible schematic card also triggers that action.
+- Clicking an eligible schematic card outside selection mode copies a generated FAWE command; the context menu starts with Select and contains no Copy action or title. Row view retains its existing Get schematic control.
 - Edit name, tags, collection memberships, image, and optionally replace the file through a drawer.
 - Delete a schematic, with confirmation. Removing it from a collection is a separate action and preserves the asset.
 
@@ -100,14 +102,14 @@ Startup also requires the finalized tag migration, exact tag/reference indexes, 
 
 ## Main data records
 
-| Record | Relevant fields and relationships |
-| --- | --- |
-| `Schematic` | `name`, optional plain-text `description` (default `''`, max 5,000 characters), `studio_id`, authoritative `tag_ids`, legacy `tags` snapshot, `original_file_name`, binary `file`, `content_hash`, `fawe_string`, timestamps, image key/URL, BlurHash. |
+| Record       | Relevant fields and relationships                                                                                                                                                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Schematic`  | `name`, optional plain-text `description` (default `''`, max 5,000 characters), `studio_id`, authoritative `tag_ids`, legacy `tags` snapshot, `original_file_name`, binary `file`, `content_hash`, `fawe_string`, timestamps, image key/URL, BlurHash.     |
 | `Collection` | Name, optional `parent_id`, `hierarchy_version`, authoritative `tag_ids`, legacy tag snapshot, timestamps, schematic ID array, image, BlurHash. Ownership is associated through the owner's collection references. Missing parent/version means root/zero. |
-| `Tag` | Studio ID, display/normalized names, timestamps, edit version, internal reference revision. Stable references support renaming without rewriting assignments. |
-| `User` | Owner account, schematic/collection references, legacy embedded studio name/member references, permissions. |
-| `StudioUser` | Managed account, `parent_user_id` pointing to owner, permissions, avatar. |
-| `Studio` | Separate studio record with owner reference and membership/settings fields. Modern schematic handlers resolve this context; some account/collection code still uses the older owner-linked structure. |
+| `Tag`        | Studio ID, display/normalized names, timestamps, edit version, internal reference revision. Stable references support renaming without rewriting assignments.                                                                                              |
+| `User`       | Owner account, schematic/collection references, legacy embedded studio name/member references, permissions.                                                                                                                                                |
+| `StudioUser` | Managed account, `parent_user_id` pointing to owner, permissions, avatar.                                                                                                                                                                                  |
+| `Studio`     | Separate studio record with owner reference and membership/settings fields. Modern schematic handlers resolve this context; some account/collection code still uses the older owner-linked structure.                                                      |
 
 ## Preview implementation
 
@@ -135,18 +137,18 @@ Bedrock studio context does not mean Bedrock conversion is implemented: no nativ
 
 Paths below are relative to the corresponding repository.
 
-| Area | Frontend | Backend |
-| --- | --- | --- |
-| Routing/API setup | `src/App.tsx`, `src/lib/custom_fetch.ts` | `app.js`, `routers/` |
-| Schematic browsing/actions | `src/pages/browse_schematics/`, `src/store/schematic_store.ts` | `controllers/schematics/methods/`, `routers/schematics_router.js` |
-| Upload | `src/pages/upload_schematics/`, `CreateSchematicModal.tsx` under collection details | `middleware/schematicUpload.js`, `uploadSchematic.js` under schematic methods, `FAWE_string.js` |
-| Collections | `src/pages/collections/`, `src/store/collections_store.ts` | `routes/api/collection/`, `utils/collectionMembership.js`, `utils/collectionSummary.js` |
-| Preview | `src/components/schematicRendererModal/`, `src/components/schematicRendererInline/`, `patches/` | Binary file endpoint under schematic methods. |
-| Accounts | `src/pages/profile/`, login/register/reset pages, `src/store/user_store.ts` | `controllers/auth/`, `authModule.js`, account routes under `routes/api/` |
-| Data/storage | Store types under `src/store/` | `models/`, `utils/S3/`, `services/cloudinary.js` |
-| AI groundwork | No current UI integration. | `controllers/openai/openAI_Controller.js` |
-| Studio tags | `src/pages/tags/`, `src/store/tags_store.ts`, shared tag selector under upload components. | `models/tag.js`, `routers/tags_router.js`, `utils/studioTags.js`, `scripts/studio-tags.js`. |
-| Library structure | `src/pages/library/`, `src/store/library_store.ts`; embedded browse/detail pages. | `routers/collections_router.js`, `utils/collectionHierarchy.js`, existing create/delete handlers. |
+| Area                       | Frontend                                                                                        | Backend                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Routing/API setup          | `src/App.tsx`, `src/lib/custom_fetch.ts`                                                        | `app.js`, `routers/`                                                                              |
+| Schematic browsing/actions | `src/pages/browse_schematics/`, `src/store/schematic_store.ts`                                  | `controllers/schematics/methods/`, `routers/schematics_router.js`                                 |
+| Upload                     | `src/pages/upload_schematics/`, `CreateSchematicModal.tsx` under collection details             | `middleware/schematicUpload.js`, `uploadSchematic.js` under schematic methods, `FAWE_string.js`   |
+| Collections                | `src/pages/collections/`, `src/store/collections_store.ts`                                      | `routes/api/collection/`, `utils/collectionMembership.js`, `utils/collectionSummary.js`           |
+| Preview                    | `src/components/schematicRendererModal/`, `src/components/schematicRendererInline/`, `patches/` | Binary file endpoint under schematic methods.                                                     |
+| Accounts                   | `src/pages/profile/`, login/register/reset pages, `src/store/user_store.ts`                     | `controllers/auth/`, `authModule.js`, account routes under `routes/api/`                          |
+| Data/storage               | Store types under `src/store/`                                                                  | `models/`, `utils/S3/`, `services/cloudinary.js`                                                  |
+| AI groundwork              | No current UI integration.                                                                      | `controllers/openai/openAI_Controller.js`                                                         |
+| Studio tags                | `src/pages/tags/`, `src/store/tags_store.ts`, shared tag selector under upload components.      | `models/tag.js`, `routers/tags_router.js`, `utils/studioTags.js`, `scripts/studio-tags.js`.       |
+| Library structure          | `src/pages/library/`, `src/store/library_store.ts`; embedded browse/detail pages.               | `routers/collections_router.js`, `utils/collectionHierarchy.js`, existing create/delete handlers. |
 
 ## Development and verification
 

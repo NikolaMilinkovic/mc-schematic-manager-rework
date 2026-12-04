@@ -25,6 +25,9 @@ Current rendered candidates: [modal actions](previews/accent-buttons.png) and
 browser with mocked data; CSS remains the source of truth.
 
 Manage uses Upload's header gradient, spacing, and border.
+Bulk schematic Delete/Remove uses `ActionConfirmModal`. Add/Move collection dialogs
+reuse Upload's modal shell, header, field classes, and shared action-button recipes;
+the destination dropdown uses the existing collection-picker styles.
 Collection detail editor sidebars omit the redundant back arrow beside the title;
 main content navigation remains. Collection-empty panels use `--bg-surface` at
 65% opacity, matching the Library folder sidebar instead of a lighter elevated
@@ -155,6 +158,19 @@ These are recurring measurements, not a centralized spacing/type token system:
 | Controls/icons | Fields commonly 36px tall; row action buttons commonly compact `xs`, around 30–32px tall. Most action icons 16px, navigation 16–18px, inline help 14px. Preserve accessible names. |
 
 ## Shared CSS APIs
+
+Modal/sidebar close controls use one borderless recipe: `ui-close-button`, 34px
+target, 18px Tabler X, transparent base, neutral hover, and visible keyboard focus.
+Mantine CloseButton defaults come from the theme; custom drawer/preview closes
+use the same class. Do not add local close-button borders/background skins.
+Sidebar collapse arrows and field-clear controls are different actions and keep
+their own styling. Add Collection shows an X when hosted as a closable drawer;
+its inline collapse arrow remains. Creation hints are omitted; drop/paste still work.
+
+Schematic list rows place their 3D preview icon in the right-hand action group,
+using the same button size/style as edit/download actions. Card view keeps its
+image overlay. Row-level keyboard shortcuts ignore nested controls so keyboard
+preview activation cannot also trigger Get.
 
 Upload page visual first pass: file picker spans the top, metadata sits left,
 3D preview and image picker sit right, with a fixed submit footer and scrolling

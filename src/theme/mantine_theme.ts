@@ -1,4 +1,6 @@
-import { Button, createTheme } from "@mantine/core";
+import { Button, CloseButton, createTheme } from "@mantine/core";
+import { IconX } from "@tabler/icons-react";
+import { createElement } from "react";
 
 const emerald = [
   "#f0fdf4",
@@ -79,6 +81,10 @@ export const appTheme = createTheme({
   white: "#e8ecef",
   defaultRadius: "sm",
   components: {
+    CloseButton: CloseButton.extend({
+      defaultProps: { size: 34, iconSize: 18, icon: createElement(IconX, { size: 18 }) },
+      classNames: { root: "ui-close-button" },
+    }),
     Button: Button.extend({
       classNames: (_theme, props) => {
         const intent =

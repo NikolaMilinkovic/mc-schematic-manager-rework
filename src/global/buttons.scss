@@ -1,5 +1,32 @@
 @use "./animations.scss" as animations;
 
+// Shared by Mantine modal/drawer closes and custom sidebar/preview closes.
+.ui-close-button:is(button) {
+  @include animations.interactive-hover-transition();
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  svg { width: 18px; height: 18px; }
+  &:hover:not(:disabled):not([data-disabled]) {
+    border: 0;
+    background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
+    color: var(--text-primary);
+  }
+  &:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 2px; }
+  &:disabled, &[data-disabled] { opacity: 0.45; cursor: default; }
+}
+
 // Navigation/sidebar controls and established item actions keep their own recipes.
 $preserved-buttons: ".library__rail *, .browse-schematics__filters *, .browse-filters__drawer *, .schematic-card *, .schematic-row *, .collection-card *, .collection-row *, .tag-settings__actions *";
 

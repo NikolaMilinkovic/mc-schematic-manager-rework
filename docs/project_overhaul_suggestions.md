@@ -40,6 +40,8 @@ See the [Phase 2 plan](../../mc-schematic-manager-server/docs/plans/library-stru
 
 Post-Phase-2 follow-up completed:
 
+- 2026-12-04: standardized built-in/custom modal and sidebar close controls through one borderless recipe and X icon; retained focus/disabled behavior. Removed Add Collection's drag/drop hint while keeping its handlers. Moved list-row 3D preview into the right-hand actions; card view retains its overlay. Keyboard activation is isolated from row-level Get, with a browser regression check.
+
 - Corrected dark texture-atlas seams in both 3D preview paths with texel-center sampling; cached UV data and schematic files are preserved. Generated floor regression and read-only Sand Stone Palette comparison verified the fix. Removed the redundant collection editor/sidebar back arrow while retaining toolbar navigation; empty-collection surfaces now match the Library sidebar (surface at 65% opacity).
 
 - Upload New Schematic modal field consistency pass: Name/File/Image share the same input surface and muted placeholders, labels match the upload page, Collections label simplified, instructional drag/drop text removed, and idle preview text muted. Drag/drop/paste and submission behavior remain. Desktop/mobile modal checks and preview/image upload regressions passed; existing inline-preview lint debt remains unchanged.

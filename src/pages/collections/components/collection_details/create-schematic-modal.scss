@@ -52,30 +52,6 @@
     margin: 0;
   }
 
-  &__close-button {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    border: 1px solid var(--border-default);
-    border-radius: 8px;
-    color: var(--text-secondary);
-    background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
-    transition:
-      color 0.15s ease,
-      background 0.15s ease,
-      border-color 0.15s ease;
-
-    &:hover {
-      color: var(--text-primary);
-      background: color-mix(in srgb, var(--bg-overlay) 84%, transparent);
-      border-color: var(--border-strong);
-    }
-
-    &:disabled {
-      opacity: 0.5;
-    }
-  }
-
   &__layout {
     align-items: start;
     display: grid;

@@ -203,17 +203,6 @@
     font-weight: 700;
   }
 
-  &__drawer-close {
-    --ai-color: var(--text-secondary);
-    --ai-hover: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
-    border: 1px solid var(--border-default);
-
-    &:hover {
-      --ai-color: var(--text-primary);
-      border-color: var(--border-strong);
-    }
-  }
-
   &__drawer-content {
     min-height: 0;
     overflow-y: auto;

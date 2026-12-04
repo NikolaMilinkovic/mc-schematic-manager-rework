@@ -38,6 +38,9 @@ import { popupMessage } from "../../../../lib/popupMessage";
 import { useCollectionsStore } from "../../../../store/collections_store";
 import type { Schematic } from "../../../../store/schematic_store";
 import SchematicCard from "../../../browse_schematics/components/SchematicCard";
+import SchematicSelectionToolbar from "../../../browse_schematics/components/SchematicSelectionToolbar";
+import { useSchematicSelection } from "../../../browse_schematics/components/useSchematicSelection";
+import { refreshSchematicWorkspace } from "../../../../lib/schematicBulkActions";
 import EditSchematic from "../../../browse_schematics/components/EditSchematic";
 import SchematicRow from "../../../browse_schematics/components/SchematicRow";
 import ManageSchematicsModal from "./ManageSchematicsModal";
@@ -105,9 +108,6 @@ function CollectionDetails({
   const clearActiveCollection = useCollectionsStore(
     (state) => state.clearActiveCollection,
   );
-  const removeSchematicFromActiveCollection = useCollectionsStore(
-    (state) => state.removeSchematicFromActiveCollection,
-  );
 
   const [name, setName] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -119,6 +119,12 @@ function CollectionDetails({
   const [imagePreview, setImagePreview] = useState("");
   const [draftSearchValue, setDraftSearchValue] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const selection = useSchematicSelection(JSON.stringify([id, displayMode, searchTerm]), draftSearchValue.trim() !== searchTerm);
+  const forgetSelectedSchematic = selection.forget;
+  const handleCardRemoved = useCallback(async (schematicId: string) => {
+    forgetSelectedSchematic(schematicId);
+    await refreshSchematicWorkspace();
+  }, [forgetSelectedSchematic]);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
@@ -553,6 +559,7 @@ function CollectionDetails({
           schematic={editingSchematic}
           onClose={handleCloseEditDrawer}
           onUpdated={() => {
+            selection.reset();
             if (!id) {
               return;
             }
@@ -587,7 +594,7 @@ function CollectionDetails({
               variant="subtle"
               radius="sm"
               onClick={closeSidebar}
-              className="collection-details__drawer-close"
+              className="collection-details__drawer-close ui-close-button"
               aria-label="Close collection details"
             >
               <IconX size={16} />
@@ -755,7 +762,8 @@ function CollectionDetails({
                 </div>
               </div>
 
-              <div className="collection-details__schematics-body">
+              {<SchematicSelectionToolbar selection={selection} page={collectionSchematics} pageLoading={isDetailLoading} collectionId={collection._id} collectionName={collection.name} />}
+              <div className="collection-details__schematics-body" data-schematic-list tabIndex={-1} role="region" aria-label="Schematics">
                 {folderContent}
                 {detailError && (
                   <Group justify="space-between" mb="sm">
@@ -789,9 +797,16 @@ function CollectionDetails({
                           key={schematic._id}
                           schematic={schematic}
                           collectionId={collection._id}
-                          onRemoved={removeSchematicFromActiveCollection}
+                          onRemoved={handleCardRemoved}
                           onOpenDemo={handleOpenDemo}
                           onEdit={handleOpenEdit}
+                          selectionMode={selection.state.active}
+                          selected={selection.state.items.has(schematic._id)}
+                          onSelect={selection.select}
+                          actionsDisabled={selection.locked}
+                          interactionScope={selection.interactionScope}
+                          onUncertain={selection.markUnknown}
+                          selectionDrag={isDetailLoading ? undefined : selection.drag}
                         />
                       ))}
                     </div>
@@ -802,9 +817,15 @@ function CollectionDetails({
                           key={schematic._id}
                           schematic={schematic}
                           collectionId={collection._id}
-                          onRemoved={removeSchematicFromActiveCollection}
+                          onRemoved={handleCardRemoved}
                           onOpenDemo={handleOpenDemo}
                           onEdit={handleOpenEdit}
+                          selectionMode={selection.state.active}
+                          selected={selection.state.items.has(schematic._id)}
+                          onSelect={selection.select}
+                          actionsDisabled={selection.locked}
+                          interactionScope={selection.interactionScope}
+                          selectionDrag={isDetailLoading ? undefined : selection.drag}
                         />
                       ))}
                     </div>

@@ -1,6 +1,21 @@
 @use "../../../global/animations.scss" as animations;
 @use "../../../global/card.scss" as card;
 
+.schematic-context-menu {
+  padding: 6px;
+
+  &__item {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 1rem;
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+}
+
 .schematic-card {
   @include card.card-base();
   position: relative;
@@ -13,9 +28,45 @@
     @include animations.interactive-card-hover-transition();
   }
 
-  &:has(.schematic-card__button--danger:hover),
-  &:has(.schematic-card__button--danger:focus-visible) {
-    border-color: var(--border-danger);
+  &--selected,
+  &--selected:hover,
+  &--selected:focus-within {
+    border-color: var(--success);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 40%, transparent);
+  }
+
+  &__primary {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-touch-callout: none;
+
+    &[aria-disabled="true"] {
+      cursor: default;
+    }
+  }
+
+  &:has(&__primary:focus-visible)::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    z-index: 15;
+    border: 2px solid var(--accent-primary);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  &__primary:focus-visible {
+    outline: none;
   }
 
   &__title {
@@ -87,8 +138,9 @@
 
   &__demo-button {
     position: absolute;
-    bottom: 8px;
-    right: 8px;
+    z-index: 14;
+    bottom: 24px;
+    right: 24px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -142,25 +194,5 @@
     color: var(--text-muted);
     font-size: 0.75rem;
     margin-top: 8px;
-  }
-
-  &__actions {
-    gap: 8px;
-  }
-
-  &__button {
-    @include card.card-button-base();
-
-    &--get {
-      @include card.card-button-get();
-    }
-
-    &--muted {
-      @include card.card-button-muted();
-    }
-
-    &--danger {
-      @include card.card-button-danger();
-    }
   }
 }

@@ -15,7 +15,9 @@
     "test:summaries": "node --test tests/collection-summaries.test.mjs",
     "test:tags": "node --test tests/studio-tags.test.mjs",
     "test:library": "node --test tests/library.test.mjs",
-    "test:library:browser": "node tests/library-browser.cjs"
+    "test:library:browser": "node tests/library-browser.cjs",
+    "test:selection": "node --experimental-strip-types tests/schematic-selection.test.mjs",
+    "test:selection:browser": "node tests/schematic-selection-browser.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

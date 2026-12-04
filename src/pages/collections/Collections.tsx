@@ -273,7 +273,7 @@ const Collections: React.FC = () => {
             variant="subtle"
             radius="xs"
             onClick={closeAddDrawer}
-            className="collections-page__drawer-close"
+            className="collections-page__drawer-close ui-close-button"
           >
             <IconX size={16} />
           </ActionIcon>

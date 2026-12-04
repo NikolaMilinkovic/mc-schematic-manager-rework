@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { IconX } from "@tabler/icons-react";
 import { FocusTrap } from "@mantine/core";
 import { useFocusReturn } from "@mantine/hooks";
 import type { SchematicRenderer as RendererType } from "schematic-renderer";
@@ -796,13 +797,13 @@ function SchematicRendererModal({
               <button
                 ref={closeButtonRef}
                 type="button"
-                className="schematic-renderer-modal__close"
+                className="schematic-renderer-modal__close ui-close-button"
                 onClick={onClose}
                 disabled={!opened}
                 aria-label="Close preview"
                 data-autofocus
               >
-                ✕
+                <IconX size={18} />
               </button>
             </div>
           </div>

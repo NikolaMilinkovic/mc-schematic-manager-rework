@@ -32,6 +32,9 @@ import CreateSchematicModal from "../collections/components/collection_details/C
 import BrowseFilters from "./components/BrowseFilters";
 import EditSchematic from "./components/EditSchematic";
 import SchematicCard from "./components/SchematicCard";
+import SchematicSelectionToolbar from "./components/SchematicSelectionToolbar";
+import { useSchematicSelection } from "./components/useSchematicSelection";
+import { refreshSchematicWorkspace } from "../../lib/schematicBulkActions";
 import SchematicRow from "./components/SchematicRow";
 import customFetch from "../../lib/custom_fetch";
 import type { Schematic } from "../../store/schematic_store";
@@ -84,9 +87,6 @@ function BrowseSchematics({
   );
   const clearFilters = useSchematicsStore((state) => state.clearFilters);
   const setPage = useSchematicsStore((state) => state.setPage);
-  const removeSchematicLocal = useSchematicsStore(
-    (state) => state.removeSchematicLocal,
-  );
   const updateSchematicLocal = useSchematicsStore(
     (state) => state.updateSchematicLocal,
   );
@@ -97,6 +97,15 @@ function BrowseSchematics({
     (state) => state.fetchCollectionOptions,
   );
 
+  const selection = useSchematicSelection(
+    JSON.stringify([displayMode, searchTerm, [...selectedTags].sort(), [...selectedCollectionIds].sort()]),
+    draftSearchTerm !== searchTerm,
+  );
+  const forgetSelectedSchematic = selection.forget;
+  const handleCardRemoved = useCallback(async (schematicId: string) => {
+    forgetSelectedSchematic(schematicId);
+    await refreshSchematicWorkspace();
+  }, [forgetSelectedSchematic]);
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   useEffect(() => {
@@ -405,7 +414,8 @@ function BrowseSchematics({
           </Group>
         </div>
 
-        <div className="browse-schematics__content-body" ref={contentRef}>
+        {<SchematicSelectionToolbar selection={selection} page={schematics} pageLoading={isLoading} />}
+        <div className="browse-schematics__content-body" ref={contentRef} data-schematic-list tabIndex={-1} role="region" aria-label="Schematics">
           {folderContent}
           {error && (
             <Text
@@ -426,9 +436,16 @@ function BrowseSchematics({
                     <SchematicCard
                       key={schematic._id}
                       schematic={schematic}
-                      onRemoved={removeSchematicLocal}
+                      onRemoved={handleCardRemoved}
                       onOpenDemo={handleOpenDemo}
                       onEdit={handleOpenEdit}
+                      selectionMode={selection.state.active}
+                      selected={selection.state.items.has(schematic._id)}
+                      onSelect={selection.select}
+                      actionsDisabled={selection.locked}
+                      interactionScope={selection.interactionScope}
+                      onUncertain={selection.markUnknown}
+                      selectionDrag={isLoading ? undefined : selection.drag}
                     />
                   ))}
                 </div>
@@ -438,9 +455,15 @@ function BrowseSchematics({
                     <SchematicRow
                       key={schematic._id}
                       schematic={schematic}
-                      onRemoved={removeSchematicLocal}
+                      onRemoved={handleCardRemoved}
                       onOpenDemo={handleOpenDemo}
                       onEdit={handleOpenEdit}
+                      selectionMode={selection.state.active}
+                      selected={selection.state.items.has(schematic._id)}
+                      onSelect={selection.select}
+                      actionsDisabled={selection.locked}
+                      interactionScope={selection.interactionScope}
+                      selectionDrag={isLoading ? undefined : selection.drag}
                     />
                   ))}
                 </div>
@@ -486,6 +509,7 @@ function BrowseSchematics({
         schematic={editingSchematic}
         onClose={handleCloseEditDrawer}
         onUpdated={(payload) => {
+          selection.reset();
           const imageUpdate = payload.imageBase64
             ? {
                 image: {

@@ -7,7 +7,7 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import { Link } from "react-router-dom";
+import SchematicCollectionLink from "./SchematicCollectionLink";
 import customFetch from "../../lib/custom_fetch";
 import {
   collectionAncestors,
@@ -164,7 +164,8 @@ export default function LibraryFolderSearch({
                     .join(" / ") || item.name;
                 return (
                   <li key={item._id}>
-                    <Link
+                    <SchematicCollectionLink
+                      collectionId={item._id}
                       to={collectionPath(item._id)}
                       title={path}
                       className="library__folder-link"
@@ -172,7 +173,7 @@ export default function LibraryFolderSearch({
                     >
                       <IconFolder size={16} />
                       <span>{path}</span>
-                    </Link>
+                    </SchematicCollectionLink>
                   </li>
                 );
               })}

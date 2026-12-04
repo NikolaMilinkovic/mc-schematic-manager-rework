@@ -1,11 +1,11 @@
 import {
   memo,
-  type KeyboardEvent,
   type MouseEvent,
-  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
-import { Button, Group, Text } from "@mantine/core";
+import { Button, Checkbox, Group, Text } from "@mantine/core";
 import {
   IconDownload,
   IconEdit,
@@ -24,6 +24,8 @@ import {
   downloadSchematicAction,
   removeSchematicFromCollectionAction,
 } from "./methods/schematic-card-methods";
+import { useHoldSelection } from "./useHoldSelection";
+import type { SchematicDrag } from "../../library/schematicDragContext";
 import "./schematic-row.scss";
 
 type SchematicPermissionKey =
@@ -40,10 +42,16 @@ type PermissionShape = {
 
 type SchematicRowProps = {
   schematic: Schematic;
-  onRemoved?: (schematicId: string) => void;
+  onRemoved?: (schematicId: string) => void | Promise<unknown>;
   collectionId?: string;
   onOpenDemo?: (schematicId: string, schematicName: string) => void;
   onEdit?: (schematic: Schematic) => void;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onSelect?: (schematic: Schematic, toggle?: boolean) => void;
+  actionsDisabled?: boolean;
+  interactionScope?: string;
+  selectionDrag?: SchematicDrag;
 };
 
 function hasSchematicPermission(
@@ -64,10 +72,19 @@ function SchematicRow({
   collectionId,
   onOpenDemo,
   onEdit,
+  selectionMode = false,
+  selected = false,
+  onSelect,
+  actionsDisabled = false,
+  interactionScope = "",
+  selectionDrag,
 }: SchematicRowProps) {
   const activeUser = useUserStore(selectActiveUser);
   const [copied, setCopied] = useState(false);
-  const [isImageLoaded, setIsImageLoaded] = useState(false);
+  const [loadedImage, setLoadedImage] = useState<string | null>(null);
+  const isImageLoaded = Boolean(
+    schematic.image?.url && loadedImage === schematic.image.url,
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"delete" | "remove">("delete");
   const [isBusy, setIsBusy] = useState(false);
@@ -89,16 +106,45 @@ function SchematicRow({
   );
   const isDeleteMode = confirmMode === "delete";
 
-  useEffect(() => {
-    setIsImageLoaded(false);
-  }, [schematic.image?.url]);
+  const copy = useRef({
+    generation: 0,
+    controller: null as AbortController | null,
+    timer: null as number | null,
+  });
+  const mounted = useRef(false);
+  const [feedbackScope, setFeedbackScope] = useState(interactionScope);
+  if (feedbackScope !== interactionScope) {
+    setFeedbackScope(interactionScope);
+    setCopied(false);
+    setConfirmOpen(false);
+  }
+  useLayoutEffect(() => {
+    const state = copy.current;
+    mounted.current = true;
+    state.generation++;
+    state.controller?.abort();
+    if (state.timer !== null) window.clearTimeout(state.timer);
+    return () => {
+      mounted.current = false;
+      state.generation++;
+      state.controller?.abort();
+      if (state.timer !== null) window.clearTimeout(state.timer);
+    };
+  }, [interactionScope]);
+  const hold = useHoldSelection(
+    () => onSelect?.(schematic),
+    actionsDisabled || isBusy,
+    interactionScope,
+  );
 
   function openConfirm(mode: "delete" | "remove") {
+    if (actionsDisabled || isBusy) return;
     setConfirmMode(mode);
     setConfirmOpen(true);
   }
 
   async function handleDownload() {
+    if (actionsDisabled || isBusy) return;
     setIsBusy(true);
     try {
       await downloadSchematicAction({
@@ -112,52 +158,44 @@ function SchematicRow({
   }
 
   async function handleGetSchematic() {
+    if (actionsDisabled || isBusy) return;
     setIsBusy(true);
+    copy.current.controller?.abort();
+    const generation = ++copy.current.generation;
+    const controller = new AbortController();
+    copy.current.controller = controller;
+    const isCurrent = () =>
+      mounted.current && copy.current.generation === generation;
     try {
-      const copiedSchematic = await copySchematicStringAction(schematic._id);
-      if (copiedSchematic) {
+      const copiedSchematic = await copySchematicStringAction(schematic._id, {
+        signal: controller.signal,
+        isCurrent,
+      });
+      if (copiedSchematic && isCurrent()) {
         setCopied(true);
-        setTimeout(() => {
-          setCopied(false);
+        copy.current.timer = window.setTimeout(() => {
+          if (isCurrent()) setCopied(false);
         }, 900);
       }
     } finally {
-      setIsBusy(false);
+      if (mounted.current) setIsBusy(false);
     }
   }
 
-  function handleRowClick(event: MouseEvent<HTMLDivElement>) {
-    if (!canGetSchematic || isBusy) {
-      return;
-    }
-
-    const target = event.target;
-    if (target instanceof Element && target.closest("button, a")) {
-      return;
-    }
-
-    void handleGetSchematic();
-  }
-
-  function handleRowKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!canGetSchematic || isBusy) {
-      return;
-    }
-
-    if (event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-
-    event.preventDefault();
-    void handleGetSchematic();
+  function handleRowClick(event: MouseEvent<HTMLButtonElement>) {
+    if (hold.consumeClick(event.detail) || actionsDisabled || isBusy) return;
+    if (selectionMode) onSelect?.(schematic, true);
+    else if (canGetSchematic) void handleGetSchematic();
+    else onSelect?.(schematic);
   }
 
   async function handleDeleteSchematic() {
+    if (actionsDisabled || isBusy) return;
     setIsBusy(true);
     try {
       const deleted = await deleteSchematicAction(schematic._id);
       if (deleted) {
-        onRemoved?.(schematic._id);
+        await onRemoved?.(schematic._id);
         setConfirmOpen(false);
       }
     } finally {
@@ -166,7 +204,7 @@ function SchematicRow({
   }
 
   async function handleRemoveFromCollection() {
-    if (!collectionId) {
+    if (!collectionId || actionsDisabled || isBusy) {
       return;
     }
 
@@ -177,7 +215,7 @@ function SchematicRow({
         collectionId,
       );
       if (removedFromCollection) {
-        onRemoved?.(schematic._id);
+        await onRemoved?.(schematic._id);
         setConfirmOpen(false);
       }
     } finally {
@@ -210,12 +248,31 @@ function SchematicRow({
         isLoading={isBusy}
       />
       <div
-        className={`schematic-row${canGetSchematic ? " schematic-row--clickable" : ""}`}
-        onClick={handleRowClick}
-        onKeyDown={handleRowKeyDown}
-        role={canGetSchematic ? "button" : undefined}
-        tabIndex={canGetSchematic ? 0 : undefined}
+        className={`schematic-row schematic-row--clickable${selected ? " schematic-row--selected" : ""}`}
       >
+        <button
+          type="button"
+          className="schematic-row__primary"
+          data-schematic-id={schematic._id}
+          aria-label={`${selectionMode ? (selected ? "Unselect" : "Select") : canGetSchematic ? "Copy" : "Select"} ${schematic.name}`}
+          aria-pressed={selectionMode ? selected : undefined}
+          aria-disabled={actionsDisabled || isBusy}
+          onClick={handleRowClick}
+          draggable={selected && Boolean(selectionDrag) && !actionsDisabled && !isBusy}
+          onDragStart={(event) => {
+            hold.cancel();
+            if (!selected || actionsDisabled || isBusy || !selectionDrag) event.preventDefault();
+            else selectionDrag.start(event, collectionId);
+          }}
+          onDragEnd={() => {
+            hold.cancel();
+            selectionDrag?.end();
+          }}
+          {...hold.handlers}
+          onContextMenu={(event) => {
+            if (hold.isTouchPress()) event.preventDefault();
+          }}
+        />
         <div className="schematic-row__image-wrap">
           {!isImageLoaded && hasBlurHash && (
             <div className="schematic-row__blurhash" aria-hidden="true">
@@ -235,28 +292,14 @@ function SchematicRow({
               imageUrl={schematic.image.url}
               alt={`${schematic.name} preview`}
               className="schematic-row__image"
-              onLoad={() => setIsImageLoaded(true)}
-              onError={() => setIsImageLoaded(false)}
+              onLoad={() => setLoadedImage(schematic.image?.url ?? null)}
+              onError={() => setLoadedImage(null)}
               loading="lazy"
             />
           ) : (
             <div className="schematic-row__image-placeholder">
               <IconCube size={20} />
             </div>
-          )}
-          {onOpenDemo && (
-            <button
-              type="button"
-              className="schematic-row__demo-button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenDemo(schematic._id, schematic.name);
-              }}
-              aria-label="Open 3D demo"
-              title="Open 3D demo"
-            >
-              <IconCube size={14} />
-            </button>
           )}
         </div>
 
@@ -273,9 +316,28 @@ function SchematicRow({
                 void handleGetSchematic();
               }}
               loading={isBusy}
+              disabled={actionsDisabled || isBusy}
               className="schematic-row__button schematic-row__button--get"
             >
               {copied ? "Copied!" : "Get"}
+            </Button>
+          )}
+
+          {onOpenDemo && (
+            <Button
+              type="button"
+              radius="xs"
+              variant="subtle"
+              size="xs"
+              className="schematic-row__button schematic-row__button--muted schematic-row__demo-button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenDemo(schematic._id, schematic.name);
+              }}
+              aria-label="Open 3D demo"
+              title="3D preview"
+            >
+              <IconCube size={16} />
             </Button>
           )}
 
@@ -287,8 +349,9 @@ function SchematicRow({
                 size="xs"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onEdit(schematic);
+                  if (!actionsDisabled && !isBusy) onEdit(schematic);
                 }}
+                disabled={actionsDisabled || isBusy}
                 className="schematic-row__button schematic-row__button--muted"
               >
                 <IconEdit size={14} />
@@ -303,6 +366,7 @@ function SchematicRow({
                 onClick={(event) => {
                   event.stopPropagation();
                 }}
+                disabled={actionsDisabled || isBusy}
                 className="schematic-row__button schematic-row__button--muted"
               >
                 <IconEdit size={14} />
@@ -319,6 +383,7 @@ function SchematicRow({
                 void handleDownload();
               }}
               loading={isBusy}
+              disabled={actionsDisabled || isBusy}
               className="schematic-row__button schematic-row__button--muted"
             >
               <IconDownload size={14} />
@@ -334,7 +399,7 @@ function SchematicRow({
                 event.stopPropagation();
                 openConfirm("delete");
               }}
-              disabled={isBusy}
+              disabled={actionsDisabled || isBusy}
               className="schematic-row__button schematic-row__button--danger"
             >
               <IconTrash size={14} />
@@ -351,11 +416,20 @@ function SchematicRow({
                 event.stopPropagation();
                 openConfirm("remove");
               }}
-              disabled={isBusy}
+              disabled={actionsDisabled || isBusy}
               className="schematic-row__button schematic-row__button--danger"
             >
               Remove from collection
             </Button>
+          )}
+          {onSelect && (
+            <Checkbox
+              className="schematic-row__checkbox"
+              checked={selected}
+              disabled={actionsDisabled || isBusy}
+              onChange={() => onSelect(schematic, true)}
+              aria-label={`${selected ? "Unselect" : "Select"} ${schematic.name}`}
+            />
           )}
         </Group>
       </div>

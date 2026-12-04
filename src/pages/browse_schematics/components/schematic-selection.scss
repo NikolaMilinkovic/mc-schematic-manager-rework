@@ -1,0 +1,29 @@
+.schematic-selection {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 20;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
+  color: var(--text-primary);
+
+  &__controls {
+    overflow-x: auto;
+    white-space: nowrap;
+    padding-bottom: 2px;
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+
+  @media (max-width: 600px) {
+    padding: 8px;
+
+    button {
+      min-height: 32px;
+    }
+  }
+}

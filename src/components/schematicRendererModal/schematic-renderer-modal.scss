@@ -161,28 +161,6 @@
   }
 }
 
-.schematic-renderer-modal__close {
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  font-size: 24px;
-  color: #a6a7ab;
-  cursor: pointer;
-  padding: 4px 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: color 0.2s ease-out;
-
-  &:hover {
-    color: #ffffff;
-  }
-
-  &:active {
-    color: #c1c2c5;
-  }
-}
-
 .schematic-renderer-modal__viewport {
   position: relative;
   flex: 1;

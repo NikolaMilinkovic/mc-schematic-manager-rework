@@ -214,7 +214,7 @@ function BrowseFilters({
               variant="subtle"
               radius="sm"
               onClick={close}
-              className="browse-filters__drawer-close"
+              className="browse-filters__drawer-close ui-close-button"
               aria-label="Close filters"
             >
               <IconX size={16} />

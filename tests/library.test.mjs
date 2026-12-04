@@ -121,3 +121,34 @@ test('schematic reads reject out-of-order responses and clear cache across accou
   stale.resolve({ status: 200, data: { schematics: [{ _id: 'old' }], totalCount: 1 } }); await previous;
   assert.deepEqual(schematicsStore.getState().schematics, []);
 });
+
+test('schematic deletion refresh clamps an emptied page with one corrective read', async () => {
+  const reads = [];
+  globalThis.__libraryFetch = async url => {
+    reads.push(url);
+    return { status: 200, data: { schematics: url.includes('page=2&') ? [{ _id: 'last-page' }] : [], totalCount: 101 } };
+  };
+  assert.equal(await schematicsStore.getState().fetchSchematics(3), true);
+  assert.equal(reads.length, 2); assert.match(reads[0], /page=3&/); assert.match(reads[1], /page=2&/);
+  assert.equal(schematicsStore.getState().currentPage, 2);
+  assert.equal(schematicsStore.getState().schematics[0]._id, 'last-page');
+});
+test('failed corrective schematic read reports refresh failure instead of success', async () => {
+  let calls = 0;
+  globalThis.__libraryFetch = async () => ++calls === 1
+    ? { status: 200, data: { schematics: [], totalCount: 0 } }
+    : { status: 503, data: { message: 'Unavailable' } };
+  assert.equal(await schematicsStore.getState().fetchSchematics(3), false);
+  assert.ok(schematicsStore.getState().error);
+});
+test('account change during corrective page read cannot repopulate previous account', async () => {
+  const lastPage = deferred(); let calls = 0;
+  globalThis.__libraryFetch = async () => ++calls === 1
+    ? { status: 200, data: { schematics: [], totalCount: 0 } } : lastPage.promise;
+  const pending = schematicsStore.getState().fetchSchematics(3);
+  await Promise.resolve();
+  globalThis.__libraryUserStore.setState({ activeUser: null });
+  lastPage.resolve({ status: 200, data: { schematics: [{ _id: 'old' }], totalCount: 1 } });
+  assert.equal(await pending, false);
+  assert.deepEqual(schematicsStore.getState().schematics, []);
+});
