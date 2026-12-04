@@ -30,17 +30,27 @@ export default function LibraryFolderSearch({
   nodes,
   onNavigate,
   children,
+  renderFolder,
+  onSearchChange,
+  clearVersion = 0,
 }: {
   id: string;
   expanded: boolean;
   nodes: LibraryNode[];
   onNavigate: () => void;
   children: ReactNode;
+  renderFolder?: (id: string, label: string) => ReactNode;
+  onSearchChange?: (searching: boolean) => void;
+  clearVersion?: number;
 }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
+  const [lastClear, setLastClear] = useState(clearVersion);
+  if (lastClear !== clearVersion) {
+    setLastClear(clearVersion); setInput(""); setQuery(""); setPage(1);
+  }
   const [result, setResult] = useState<SearchResult>({
     key: "",
     items: [],
@@ -117,14 +127,14 @@ export default function LibraryFolderSearch({
         aria-label="Search collections"
         placeholder="Search collections"
         value={input}
-        onChange={(event) => setInput(event.currentTarget.value)}
+        onChange={(event) => { setInput(event.currentTarget.value); onSearchChange?.(Boolean(event.currentTarget.value.trim())); }}
         leftSection={<IconSearch size={16} />}
         rightSection={
           input ? (
             <ActionIcon
               variant="subtle"
               aria-label="Clear collection search"
-              onClick={() => setInput("")}
+              onClick={() => { setInput(""); setQuery(""); onSearchChange?.(false); }}
             >
               <IconX size={14} />
             </ActionIcon>
@@ -164,7 +174,7 @@ export default function LibraryFolderSearch({
                     .join(" / ") || item.name;
                 return (
                   <li key={item._id}>
-                    <SchematicCollectionLink
+                    {renderFolder ? renderFolder(item._id, path) : <SchematicCollectionLink
                       collectionId={item._id}
                       to={collectionPath(item._id)}
                       title={path}
@@ -173,7 +183,7 @@ export default function LibraryFolderSearch({
                     >
                       <IconFolder size={16} />
                       <span>{path}</span>
-                    </SchematicCollectionLink>
+                    </SchematicCollectionLink>}
                   </li>
                 );
               })}

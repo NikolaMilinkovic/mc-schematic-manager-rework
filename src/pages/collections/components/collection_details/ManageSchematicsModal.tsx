@@ -31,6 +31,7 @@ type ManageSchematicsModalProps = {
   onClose: () => void;
   collectionId: string;
   collectionName: string;
+  onSaved?: () => Promise<boolean>;
 };
 
 function MembershipCheckboxIcon({ className }: { className: string }) {
@@ -51,7 +52,7 @@ function MembershipCheckboxIcon({ className }: { className: string }) {
   );
 }
 
-function ManageSchematicsModal({ opened, onClose, collectionId, collectionName }: ManageSchematicsModalProps) {
+function ManageSchematicsModal({ opened, onClose, collectionId, collectionName, onSaved }: ManageSchematicsModalProps) {
   const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
   return (
     <Modal
@@ -68,14 +69,14 @@ function ManageSchematicsModal({ opened, onClose, collectionId, collectionName }
       }}
       closeButtonProps={{ disabled: isSubmitting }}
     >
-      {opened && <MembershipPickerSession key={collectionId} collectionId={collectionId} onClose={onClose} />}
+      {opened && <MembershipPickerSession key={collectionId} collectionId={collectionId} onClose={onClose} onSaved={onSaved} />}
     </Modal>
   );
 }
 
 // Mount a fresh draft on open/collection change, without resetting it on page
 // changes or parent rerenders. The Modal itself retains its close animation.
-function MembershipPickerSession({ collectionId, onClose }: Omit<ManageSchematicsModalProps, "opened" | "collectionName">) {
+function MembershipPickerSession({ collectionId, onClose, onSaved }: Omit<ManageSchematicsModalProps, "opened" | "collectionName">) {
   const fetchSchematicsForSelection = useCollectionsStore((state) => state.fetchSchematicsForSelection);
   const updateCollectionMembership = useCollectionsStore((state) => state.updateCollectionMembership);
   const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
@@ -90,6 +91,7 @@ function MembershipPickerSession({ collectionId, onClose }: Omit<ManageSchematic
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const active = useRef(true);
+  const pendingSave = useRef(false);
   const pageSize = 100;
   const queryKey = JSON.stringify([page, searchTerm, loadAttempt]);
   const isLoading = loadedQuery !== queryKey || draftSearch.trim() !== searchTerm;
@@ -126,14 +128,17 @@ function MembershipPickerSession({ collectionId, onClose }: Omit<ManageSchematic
   }
 
   async function handleSubmit() {
-    if (isSubmitting || isLoading || loadError || !pendingCount) return;
+    if (pendingSave.current || isSubmitting || isLoading || loadError || !pendingCount) return;
+    pendingSave.current = true;
     const result = await updateCollectionMembership({
       collectionId,
       addedSchematicIds: [...draft.added],
       removedSchematicIds: [...draft.removed],
+      skipRefresh: Boolean(onSaved),
     });
     if (!active.current) return;
     if (!result.success) {
+      pendingSave.current = false;
       const unavailable = (result.invalidAddedSchematicIds || []).filter((id) => draft.added.has(id));
       if (unavailable.length) {
         setDraft((previous) => discardUnavailableAdditions(previous, unavailable));
@@ -143,8 +148,11 @@ function MembershipPickerSession({ collectionId, onClose }: Omit<ManageSchematic
       setSaveNotice(result.message);
       return;
     }
+    const refreshed = onSaved ? await onSaved().catch(() => false) : !result.refreshWarning;
+    pendingSave.current = false;
+    if (!active.current) return;
     onClose();
-    popupMessage(result.message, result.refreshWarning ? "warning" : "success");
+    popupMessage(refreshed ? result.message : "Saved; reload to refresh the library.", !refreshed ? "warning" : "success");
   }
 
   return (

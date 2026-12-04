@@ -25,6 +25,7 @@ import {
   currentDrop,
   emptySelection,
   frozenSelection,
+  frozenDragSelection,
   MAX_SELECTION,
   selectSchematic,
   type BulkAction,
@@ -107,10 +108,21 @@ export function useSchematicSelection(scope: string, draftPending = false) {
 
   const reset = useCallback(() => {
     if (live.current.state.busy) return;
-    setState((previous) =>
-      emptySelection(previous.scope, previous.generation + 1),
-    );
+    setState((previous) => ({
+      ...emptySelection(previous.scope, previous.generation + 1), unknown: previous.unknown,
+    }));
   }, []);
+  useEffect(() => {
+    const clearOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented ||
+          !live.current.state.items.size || live.current.state.busy ||
+          document.querySelector('[role="dialog"], [role="menu"]')) return;
+      endDrag?.();
+      reset();
+    };
+    window.addEventListener("keydown", clearOnEscape);
+    return () => window.removeEventListener("keydown", clearOnEscape);
+  }, [endDrag, reset]);
   const forget = useCallback((id: string) => {
     setState((previous) => {
       const items = new Map(previous.items);
@@ -147,10 +159,10 @@ export function useSchematicSelection(scope: string, draftPending = false) {
     }));
   }, []);
   const open = useCallback(
-    (action: BulkAction, sourceId?: string, sourceName?: string) => {
+    (action: BulkAction, sourceId?: string, sourceName?: string, item?: SelectedSchematic) => {
       const current = live.current;
       if (
-        !current.state.items.size ||
+        (!current.state.items.size && !item) ||
         current.state.busy ||
         current.state.unknown ||
         current.draftPending ||
@@ -159,7 +171,10 @@ export function useSchematicSelection(scope: string, draftPending = false) {
         return;
       setState((previous) => ({
         ...previous,
-        dialog: frozenSelection(previous, action, sourceId, sourceName),
+        dialog: {
+          ...frozenSelection(previous, action, sourceId, sourceName),
+          ...(item ? { ids: [item._id], singleItem: true } : {}),
+        },
       }));
     },
     [],
@@ -254,11 +269,11 @@ export function useSchematicSelection(scope: string, draftPending = false) {
     const schematicId = event.currentTarget.dataset.schematicId;
     if (!dragContext || !canEditCollections() || request.current ||
         current.draftPending || current.state.busy || current.state.dialog || current.state.unknown ||
-        !schematicId || !current.state.items.has(schematicId)) {
+        !schematicId) {
       event.preventDefault();
       return;
     }
-    const snapshot = frozenSelection(current.state, sourceCollectionId ? "move" : "add", sourceCollectionId);
+    const snapshot = frozenDragSelection(current.state, schematicId, sourceCollectionId);
     const account = libraryAccountKey();
     const epochAtStart = useLibraryStore.getState().accountEpoch;
     const pathname = window.location.pathname;
@@ -273,13 +288,16 @@ export function useSchematicSelection(scope: string, draftPending = false) {
           tree.nodes.some((node) => node._id === destinationId) &&
           currentDrop(live.current.state, snapshot, live.current.draftPending, destinationId);
       },
-      drop: (destinationId) => { void execute(snapshot, destinationId, true); },
+      drop: (destinationId, copy) => {
+        void execute(copy ? { ...snapshot, action: "add" } : snapshot, destinationId, true);
+      },
     });
-    event.dataTransfer.effectAllowed = sourceCollectionId ? "move" : "copy";
+    dragContext.updateCopy(event.altKey);
+    event.dataTransfer.effectAllowed = sourceCollectionId ? "copyMove" : "copy";
     event.dataTransfer.setData(SCHEMATIC_DRAG_TYPE, String(snapshot.ids.length));
     const preview = document.createElement("div");
     preview.className = "schematic-drag-preview";
-    preview.textContent = `${sourceCollectionId ? "Move" : "Add"} ${snapshot.ids.length} schematic${snapshot.ids.length === 1 ? "" : "s"}`;
+    preview.textContent = `${snapshot.ids.length} schematic${snapshot.ids.length === 1 ? "" : "s"}`;
     document.body.appendChild(preview);
     event.dataTransfer.setDragImage(preview, 16, 16);
     requestAnimationFrame(() => preview.remove());

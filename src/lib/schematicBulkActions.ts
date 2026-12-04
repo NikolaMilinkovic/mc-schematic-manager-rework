@@ -117,6 +117,7 @@ export async function refreshSchematicWorkspace(
     useSchematicsStore.getState().fetchSchematics(),
     useCollectionsStore.getState().refreshCollectionsAfterWrite(),
     useLibraryStore.getState().fetchTree(),
+    useCollectionsStore.getState().fetchCollectionOptions(),
   ]);
   if (libraryAccountKey() !== account) return false;
   return results.every(

@@ -55,6 +55,7 @@ type SchematicCardProps = {
   interactionScope?: string;
   onUncertain?: () => void;
   selectionDrag?: SchematicDrag;
+  onAddToCollection?: (schematic: Schematic) => void;
 };
 
 function SchematicCard({
@@ -70,6 +71,7 @@ function SchematicCard({
   interactionScope = "",
   onUncertain,
   selectionDrag,
+  onAddToCollection,
 }: SchematicCardProps) {
   const activeUser = useUserStore(selectActiveUser);
   const navigate = useNavigate();
@@ -332,10 +334,11 @@ function SchematicCard({
           aria-disabled={actionsDisabled || busy}
           onClick={handlePrimaryClick}
           onKeyDown={handleKeyDown}
-          draggable={selected && Boolean(selectionDrag) && !actionsDisabled && !busy}
+          draggable={Boolean(selectionDrag) && !actionsDisabled && !busy}
           onDragStart={(event) => {
             hold.cancel();
-            if (!selected || actionsDisabled || busy || !selectionDrag) event.preventDefault();
+            cancelCopy();
+            if (actionsDisabled || busy || !selectionDrag) event.preventDefault();
             else selectionDrag.start(event, collectionId);
           }}
           onDragEnd={() => {
@@ -445,6 +448,11 @@ function SchematicCard({
           >
             Select
           </Menu.Item>
+          {permissions?.collection?.edit_collection && onAddToCollection && (
+            <Menu.Item disabled={actionsDisabled || busy} onClick={() => onAddToCollection(schematic)}>
+              Add to collection
+            </Menu.Item>
+          )}
           {canEdit && (
             <Menu.Item
               leftSection={<IconEdit size={16} />}

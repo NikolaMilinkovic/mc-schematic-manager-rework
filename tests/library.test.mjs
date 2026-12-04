@@ -8,7 +8,8 @@ const compile = source => ts.transpileModule(source, { compilerOptions: { module
 const load = js => import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const helperJs = compile(await readFile(new URL('../src/pages/library/libraryTree.ts', import.meta.url), 'utf8'));
 const helperUrl = `data:text/javascript;base64,${Buffer.from(helperJs).toString('base64')}`;
-const { parseLibraryTree, collectionAncestors, collectionChildren, moveDestinations, libraryStorageKey, rememberedCollection, collectionPath } = await import(helperUrl);
+const { parseLibraryTree, collectionAncestors, collectionChildren, indexCollectionChildren, moveDestinations, libraryStorageKey, rememberedCollection, collectionPath } = await import(helperUrl);
+const { collectionPlacement } = await load(compile(await readFile(new URL('../src/pages/library/collectionPlacement.ts', import.meta.url), 'utf8')));
 globalThis.__libraryUserStore = createStore(() => ({ activeUser: null }));
 const mockSource = source => compile(source)
   .replace('from "zustand"', `from ${JSON.stringify(import.meta.resolve('zustand'))}`)
@@ -151,4 +152,61 @@ test('account change during corrective page read cannot repopulate previous acco
   lastPage.resolve({ status: 200, data: { schematics: [{ _id: 'old' }], totalCount: 1 } });
   assert.equal(await pending, false);
   assert.deepEqual(schematicsStore.getState().schematics, []);
+});
+
+test('default alphabetical order is natural; manual modes apply only to the chosen sibling level', () => {
+  const first = { ...node('a', 'Tree 10'), sort_order: 0, child_sort_mode: 'manual' };
+  const second = { ...node('b', 'tree 2'), sort_order: 1 };
+  const nested = [{ ...node('c', 'Z', 'a'), sort_order: 0 }, { ...node('d', 'A', 'a'), sort_order: 1 }];
+  const nodes = [first, second, ...nested];
+  assert.deepEqual(collectionChildren(nodes, null).map(value => value._id), [second._id, first._id]);
+  assert.deepEqual(collectionChildren(nodes, null, 'manual').map(value => value._id), [first._id, second._id]);
+  const index = indexCollectionChildren(nodes);
+  assert.deepEqual(index.get(first._id).map(value => value.name), ['Z', 'A']);
+});
+
+test('collection placement resolves sibling anchors, root moves, cycles and no-ops', () => {
+  const nodes = [root, child, other];
+  const groups = indexCollectionChildren(nodes);
+  const byId = new Map(nodes.map(value => [value._id, value]));
+  assert.deepEqual(collectionPlacement(root, other, 'before', groups, byId), { parent: null, placement: { type: 'before', collection_id: other._id } });
+  assert.equal(collectionPlacement(root, other, 'after', groups, byId), null);
+  assert.equal(collectionPlacement(root, child, 'inside', groups, byId), null);
+  assert.equal(collectionPlacement(root, child, 'after', groups, byId), null);
+  assert.equal(collectionPlacement(root, null, 'inside', groups, byId), null);
+  assert.deepEqual(collectionPlacement(child, null, 'inside', groups, byId), { parent: null, placement: { type: 'auto' } });
+  assert.deepEqual(collectionPlacement(child, other, 'inside', groups, byId), { parent: other._id, placement: { type: 'auto' } });
+});
+
+const orderedTree = (version = 0) => ({ status: 200, data: { ...tree().data, ordering_version: 1, layout_version: version, root_sort_mode: 'alphabetical' } });
+test('ordering capability is explicit and an unsupported response cannot replace a known ordering tree', async () => {
+  globalThis.__libraryFetch = async () => orderedTree(3);
+  assert.equal(await store.getState().fetchTree(), true);
+  assert.equal(store.getState().supportsOrdering, true);
+  globalThis.__libraryFetch = async () => tree();
+  assert.equal(await store.getState().fetchTree(), false);
+  assert.equal(store.getState().layoutVersion, 3);
+  assert.ok(store.getState().error.includes('every API process'));
+});
+
+test('placement freezes layout version and uncertain results block writes until a successful review read', async () => {
+  globalThis.__libraryFetch = async () => orderedTree(4);
+  await store.getState().fetchTree();
+  const writes = [];
+  globalThis.__libraryFetch = async (url, method, body) => {
+    if (method === 'GET') return orderedTree(5);
+    writes.push({ url, body: JSON.parse(body) });
+    throw new Error('connection lost');
+  };
+  assert.equal((await store.getState().placeCollection(root, null, { type: 'end' }, 4)).success, false);
+  assert.equal(store.getState().placementUncertain, true);
+  await store.getState().resetOrder(null);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.layout_version, 4);
+  await store.getState().fetchTree();
+  assert.equal(store.getState().placementUncertain, false);
+  globalThis.__libraryFetch = async (url, method) => method === 'GET' ? { status: 503, data: {} } : { status: 200, data: { layout_version: 6 } };
+  const result = await store.getState().resetOrder(null, 5);
+  assert.equal(result.success, true);
+  assert.equal(result.refreshFailed, true);
 });

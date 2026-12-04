@@ -7,6 +7,8 @@ export type SelectionDialog = {
   generation: number;
   sourceCollectionId?: string;
   sourceCollectionName?: string;
+  selectionIds?: string[];
+  singleItem?: boolean;
 };
 export type SelectionState = {
   scope: string;
@@ -98,7 +100,15 @@ export function currentDrop(
     state.scope === snapshot.scope && state.generation === snapshot.generation &&
     (snapshot.action === "add" || snapshot.action === "move") &&
     Boolean(destinationId) && destinationId !== snapshot.sourceCollectionId &&
-    snapshot.ids.length > 0 && state.items.size === snapshot.ids.length &&
-    snapshot.ids.every((id) => state.items.has(id))
+    snapshot.ids.length > 0 && state.items.size === (snapshot.selectionIds ?? snapshot.ids).length &&
+    (snapshot.selectionIds ?? snapshot.ids).every((id) => state.items.has(id))
   );
+}
+
+export function frozenDragSelection(state: SelectionState, id: string, sourceCollectionId?: string): SelectionDialog {
+  return {
+    ...frozenSelection(state, sourceCollectionId ? "move" : "add", sourceCollectionId),
+    ids: state.items.has(id) ? [...state.items.keys()] : [id],
+    selectionIds: [...state.items.keys()],
+  };
 }

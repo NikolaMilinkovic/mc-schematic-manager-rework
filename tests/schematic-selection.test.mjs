@@ -9,6 +9,7 @@ import {
   frozenSelection,
   currentDialog,
   currentDrop,
+  frozenDragSelection,
 } from "../src/pages/browse_schematics/components/selectionState.ts";
 
 const item = (id) => ({ _id: String(id), name: `Item ${id}` });
@@ -97,6 +98,20 @@ test("drops freeze the whole selection and reject same-folder, stale or locked s
   assert.equal(currentDrop(state, frozenSelection(state, "add"), false, "destination"), true);
 });
 
+test("dragging unselected items freezes just that item without changing existing selection", () => {
+  const empty = emptySelection("scope");
+  const single = frozenDragSelection(empty, "single", "source");
+  assert.deepEqual(single.ids, ["single"]);
+  assert.equal(currentDrop(empty, single, false, "target"), true);
+  const state = selectSchematic(empty, item("other"), false);
+  const snapshot = frozenDragSelection(state, "single", "source");
+  assert.deepEqual(snapshot.ids, ["single"]);
+  assert.deepEqual(snapshot.selectionIds, ["other"]);
+  assert.equal(currentDrop(state, snapshot, false, "target"), true);
+  assert.equal(currentDrop(selectSchematic(state, item("new"), false), snapshot, false, "target"), false);
+  assert.deepEqual(frozenDragSelection(state, "other", "source").ids, ["other"]);
+});
+
 
 const compile = (source) =>
   ts.transpileModule(source, {
@@ -121,7 +136,7 @@ let source = compile(
   )
   .replace(
     'import { useCollectionsStore } from "../store/collections_store";',
-    "const useCollectionsStore = { getState: () => ({ refreshCollectionsAfterWrite: async () => ({ success: true }) }) };",
+    "const useCollectionsStore = { getState: () => ({ refreshCollectionsAfterWrite: async () => ({ success: true }), fetchCollectionOptions: async () => [] }) };",
   )
   .replace(
     /import\s+\{[^}]+\}\s+from "\.\.\/store\/library_store";/,

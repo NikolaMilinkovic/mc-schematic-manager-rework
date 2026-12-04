@@ -11,12 +11,14 @@ export type SchematicDragSession = {
   count: number;
   sourceCollectionId?: string;
   canDrop: (destinationId: string) => boolean;
-  drop: (destinationId: string) => void;
+  drop: (destinationId: string, copy: boolean) => void;
 };
 
 export const SchematicDragContext = createContext<{
   session: SchematicDragSession | null;
   begin: (session: SchematicDragSession) => void;
   end: () => void;
-  drop: (destinationId: string) => void;
+  copy: boolean;
+  updateCopy: (copy: boolean) => void;
+  drop: (destinationId: string, copy: boolean) => void;
 } | null>(null);

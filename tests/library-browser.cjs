@@ -448,12 +448,28 @@ async function setup(browser, role = "owner") {
             .width,
         ) === 280,
     );
-    await page.click('[aria-label="Collapse Forest"]');
+    const forest = '.library__sidebar a[href="/library/collections/' + a + '"]';
+    await page.click(forest);
+    await waitPath(page, "/library/collections/" + a);
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute("aria-current") === "page", {}, forest);
+    assert.equal(await page.$eval(forest, el => el.getAttribute("aria-expanded")), "true");
+    const historyBeforeToggle = await page.evaluate(() => history.length);
+    await page.click(forest);
     await page.waitForSelector(
       '.library__sidebar a[href="/library/collections/' + b + '"]',
       { hidden: true },
     );
-    await page.click('[aria-label="Expand Forest"]');
+    await page.click(forest);
+    await page.waitForSelector('.library__sidebar a[href="/library/collections/' + b + '"]');
+    assert.equal(await page.evaluate(() => history.length), historyBeforeToggle);
+    assert.equal(await page.$('.library__tree-toggle'), null);
+    await page.focus(forest);
+    await page.keyboard.press("Space");
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute("aria-expanded") === "false", {}, forest);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute("aria-expanded") === "true", {}, forest);
+    await page.click('.library__sidebar a[href="/library/collections/' + b + '"]');
+    await waitPath(page, "/library/collections/" + b);
     console.log(
       "Navigation passed: legacy redirect, collapsible sidebar/folders, breadcrumbs, history, reload, last folder.",
     );
@@ -599,7 +615,7 @@ async function setup(browser, role = "owner") {
     failTree = false;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.waitForFunction(
-      () => !document.querySelector(".library__notice"),
+      () => !document.querySelector(".library__notice")?.textContent.includes("Tree temporarily unavailable"),
     );
     assert.equal(
       await page.$eval(

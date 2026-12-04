@@ -1,15 +1,10 @@
-import { useTagsStore } from "../../../../store/tags_store";
-import TagsInput from "../../../upload_schematics/components/tagsInput/TagsInput";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ActionIcon,
-  Badge,
   Button,
   Card,
   Drawer,
-  FileButton,
   Group,
-  Image,
   Pagination,
   Stack,
   Text,
@@ -22,12 +17,9 @@ import {
   IconArrowLeft,
   IconChevronLeft,
   IconChevronRight,
-  IconDeviceFloppy,
   IconLayoutGrid,
   IconLayoutRows,
-  IconPhoto,
   IconSearch,
-  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -44,10 +36,8 @@ import { refreshSchematicWorkspace } from "../../../../lib/schematicBulkActions"
 import EditSchematic from "../../../browse_schematics/components/EditSchematic";
 import SchematicRow from "../../../browse_schematics/components/SchematicRow";
 import ManageSchematicsModal from "./ManageSchematicsModal";
+import CollectionEditor from "./CollectionEditor";
 import CreateSchematicModal from "./CreateSchematicModal";
-import { buildCollectionUpdateFormData } from "./methods/buildCollectionUpdateFormData";
-import { getCollectionFormValues } from "./methods/getCollectionFormValues";
-import { validateCollectionForm } from "./methods/validateCollectionForm";
 import "./collectionDetails.scss";
 import Loading from "../../../../components/loading/Loading";
 import { useUserStore } from "../../../../store/user_store";
@@ -77,7 +67,6 @@ function CollectionDetails({
       }
     | undefined;
   const canEdit = Boolean(permissions?.collection?.edit_collection);
-  const canRemove = Boolean(permissions?.collection?.remove_collection);
   const storedActiveCollection = useCollectionsStore(
     (state) => state.activeCollection,
   );
@@ -99,9 +88,6 @@ function CollectionDetails({
   const setActiveCollectionPage = useCollectionsStore(
     (state) => state.setActiveCollectionPage,
   );
-  const updateCollection = useCollectionsStore(
-    (state) => state.updateCollection,
-  );
   const removeCollection = useCollectionsStore(
     (state) => state.removeCollection,
   );
@@ -109,14 +95,10 @@ function CollectionDetails({
     (state) => state.clearActiveCollection,
   );
 
-  const [name, setName] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
   const [displayMode, setDisplayMode] = useState<"cards" | "rows">(() => {
     const saved = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY);
     return saved === "rows" ? "rows" : "cards";
   });
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState("");
   const [draftSearchValue, setDraftSearchValue] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const selection = useSchematicSelection(JSON.stringify([id, displayMode, searchTerm]), draftSearchValue.trim() !== searchTerm);
@@ -196,26 +178,6 @@ function CollectionDetails({
     };
   }, [draftSearchValue, searchTerm, setActiveCollectionPage]);
 
-  useEffect(() => {
-    const values = getCollectionFormValues(activeCollection);
-    setName(values.name);
-    setTags(values.tags);
-    setImagePreview(values.imagePreview);
-    setImageFile(null);
-  }, [activeCollection]);
-
-  useEffect(() => {
-    if (!imageFile) {
-      return;
-    }
-
-    const nextPreviewUrl = URL.createObjectURL(imageFile);
-    setImagePreview(nextPreviewUrl);
-
-    return () => {
-      URL.revokeObjectURL(nextPreviewUrl);
-    };
-  }, [imageFile]);
 
   useEffect(() => {
     if (!isCompactLayout) {
@@ -229,135 +191,6 @@ function CollectionDetails({
 
   const collectionSchematics = activeCollection?.schematics ?? [];
 
-  function renderEditorCard(collection: NonNullable<typeof activeCollection>) {
-    return (
-      <Card
-        className={`collection-details__editor-card${
-          isCompactLayout ? " collection-details__editor-card--sidebar" : ""
-        }`}
-        radius="sm"
-        p="lg"
-      >
-        <div className="collection-details__editor-header">
-          <div className="collection-details__editor-heading">
-            <Title order={1} className="collection-details__editor-title">
-              {collection.name}
-            </Title>
-          </div>
-        </div>
-        <Group gap="xs" className="collection-details__editor-meta">
-          <Badge
-            radius="sm"
-            variant="light"
-            className="collection-details__badge"
-          >
-            {collection.schematicCount} schematics
-          </Badge>
-          <Badge
-            radius="sm"
-            variant="light"
-            className="collection-details__badge"
-          >
-            {collection.tags.length} tags
-          </Badge>
-        </Group>
-
-        <form className="collection-details__form" onSubmit={handleSaveChanges}>
-          <div className="collection-details__form-grid">
-            <div className="collection-details__preview-column">
-              <FileButton
-                accept="image/*"
-                onChange={setImageFile}
-                disabled={!canEdit || isSubmitting}
-              >
-                {(buttonProps) => (
-                  <button
-                    type="button"
-                    {...buttonProps}
-                    className="collection-details__preview-trigger"
-                    aria-label="Choose new image"
-                  >
-                    <div className="collection-details__preview-shell">
-                      {imagePreview ? (
-                        <Image
-                          src={imagePreview}
-                          alt={`${collection.name} preview`}
-                          className="collection-details__preview-image"
-                          radius="sm"
-                        />
-                      ) : (
-                        <div className="collection-details__preview-empty">
-                          <IconPhoto size={28} />
-                          <Text>No preview image</Text>
-                        </div>
-                      )}
-                      <span className="collection-details__preview-caption">
-                        Click to change image
-                      </span>
-                    </div>
-                  </button>
-                )}
-              </FileButton>
-            </div>
-
-            <div className="collection-details__fields-column">
-              <Stack gap="md">
-                <TextInput
-                  label="Collection name"
-                  placeholder="Collection name"
-                  value={name}
-                  disabled={!canEdit || isSubmitting}
-                  onChange={(event) => setName(event.currentTarget.value)}
-                  radius="sm"
-                  classNames={{
-                    label: "collection-details__field-label",
-                    input: "collection-details__field-input ui-input-template",
-                  }}
-                />
-
-                <TagsInput
-                  tags={tags}
-                  setTags={setTags}
-                  disabled={!canEdit || isSubmitting}
-                />
-
-                <Group
-                  grow
-                  wrap="nowrap"
-                  className="collection-details__form-actions"
-                >
-                  <Button
-                    type="submit"
-                    radius="sm"
-                    leftSection={<IconDeviceFloppy size={16} />}
-                    loading={isSubmitting}
-                    disabled={!canEdit}
-                    className="ui-button-template ui-button-template--accent collection-details__action-button"
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    radius="sm"
-                    variant="default"
-                    leftSection={<IconTrash size={16} />}
-                    onClick={() => {
-                      setRemoveError(null);
-                      setRemoveConfirmOpen(true);
-                    }}
-                    disabled={isSubmitting || !canRemove}
-                    className="collection-details__action-button collection-details__action-button--danger"
-                  >
-                    Remove
-                  </Button>
-                </Group>
-              </Stack>
-            </div>
-          </div>
-        </form>
-      </Card>
-    );
-  }
 
   const handleOpenDemo = useCallback(
     (schematicId: string, schematicName: string) => {
@@ -401,46 +234,6 @@ function CollectionDetails({
     [demoSchematicId],
   );
 
-  async function handleSaveChanges(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!activeCollection) {
-      return;
-    }
-
-    const validatedForm = validateCollectionForm({ name, tags });
-    setName(validatedForm.name);
-    setTags(validatedForm.tags);
-
-    if (validatedForm.error) {
-      popupMessage(validatedForm.error, "error");
-      return;
-    }
-
-    try {
-      const formData = await buildCollectionUpdateFormData({
-        name: validatedForm.name,
-        tags: validatedForm.tags,
-        imageFile,
-      });
-
-      const result = await updateCollection(activeCollection._id, formData);
-      if (!result.success) {
-        if (result.code === "TAG_SELECTION_UNAVAILABLE")
-          void useTagsStore.getState().fetchTags();
-        popupMessage(result.message, "error");
-        return;
-      }
-
-      popupMessage(result.message, "success");
-      onCollectionChanged?.();
-    } catch (error) {
-      popupMessage(
-        error instanceof Error ? error.message : "Failed to update collection.",
-        "error",
-      );
-    }
-  }
 
   async function handleRemoveCollection() {
     if (!activeCollection) {
@@ -602,13 +395,15 @@ function CollectionDetails({
           </div>
 
           <div className="collection-details__drawer-content">
-            {renderEditorCard(collection)}
+            <CollectionEditor key={collection._id} collection={collection} compact={isCompactLayout}
+                  onDelete={() => { setRemoveError(null); setRemoveConfirmOpen(true); }} onSaved={onCollectionChanged} />
           </div>
         </Drawer>
 
         <main className="collection-details__content">
           <div className="collection-details__layout">
-            {!isCompactLayout && renderEditorCard(collection)}
+            {!isCompactLayout && <CollectionEditor key={collection._id} collection={collection} compact={false}
+              onDelete={() => { setRemoveError(null); setRemoveConfirmOpen(true); }} onSaved={onCollectionChanged} />}
 
             <Card
               className="collection-details__schematics-card"
@@ -803,6 +598,7 @@ function CollectionDetails({
                           selectionMode={selection.state.active}
                           selected={selection.state.items.has(schematic._id)}
                           onSelect={selection.select}
+                      onAddToCollection={(item) => selection.open("add", collection._id, undefined, item)}
                           actionsDisabled={selection.locked}
                           interactionScope={selection.interactionScope}
                           onUncertain={selection.markUnknown}
@@ -823,6 +619,7 @@ function CollectionDetails({
                           selectionMode={selection.state.active}
                           selected={selection.state.items.has(schematic._id)}
                           onSelect={selection.select}
+                      onAddToCollection={(item) => selection.open("add", collection._id, undefined, item)}
                           actionsDisabled={selection.locked}
                           interactionScope={selection.interactionScope}
                           selectionDrag={isDetailLoading ? undefined : selection.drag}

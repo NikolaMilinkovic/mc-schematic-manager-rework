@@ -52,6 +52,7 @@ type SchematicRowProps = {
   actionsDisabled?: boolean;
   interactionScope?: string;
   selectionDrag?: SchematicDrag;
+  onAddToCollection?: (schematic: Schematic) => void;
 };
 
 function hasSchematicPermission(
@@ -78,6 +79,7 @@ function SchematicRow({
   actionsDisabled = false,
   interactionScope = "",
   selectionDrag,
+  onAddToCollection,
 }: SchematicRowProps) {
   const activeUser = useUserStore(selectActiveUser);
   const [copied, setCopied] = useState(false);
@@ -258,10 +260,14 @@ function SchematicRow({
           aria-pressed={selectionMode ? selected : undefined}
           aria-disabled={actionsDisabled || isBusy}
           onClick={handleRowClick}
-          draggable={selected && Boolean(selectionDrag) && !actionsDisabled && !isBusy}
+          draggable={Boolean(selectionDrag) && !actionsDisabled && !isBusy}
           onDragStart={(event) => {
             hold.cancel();
-            if (!selected || actionsDisabled || isBusy || !selectionDrag) event.preventDefault();
+            copy.current.generation++;
+            copy.current.controller?.abort();
+            if (copy.current.timer !== null) window.clearTimeout(copy.current.timer);
+            setCopied(false);
+            if (actionsDisabled || isBusy || !selectionDrag) event.preventDefault();
             else selectionDrag.start(event, collectionId);
           }}
           onDragEnd={() => {
@@ -306,6 +312,11 @@ function SchematicRow({
         <Text className="schematic-row__title">{schematic.name}</Text>
 
         <Group gap={6} className="schematic-row__actions" wrap="nowrap">
+          {Boolean((activeUser?.permissions as { collection?: { edit_collection?: boolean } } | undefined)?.collection?.edit_collection) && onAddToCollection && (
+            <Button variant="subtle" size="xs" disabled={actionsDisabled || isBusy}
+              className="schematic-row__button schematic-row__button--muted"
+              onClick={() => onAddToCollection(schematic)}>Add to collection</Button>
+          )}
           {canGetSchematic && (
             <Button
               radius="xs"

@@ -86,6 +86,43 @@
     flex: 1;
     min-height: 0;
   }
+  &__sidebar-browser {
+    @include side-panel.side-panel-content();
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 10px;
+  }
+  &__tree-actions { flex-shrink: 0; }
+  &__folder-menu {
+    flex-shrink: 0;
+    width: 24px;
+    opacity: 0;
+    color: var(--text-muted);
+  }
+  &__tree-row:hover &__folder-menu,
+  &__tree-row:focus-within &__folder-menu { opacity: 1; }
+  @media (hover: none), (pointer: coarse) { &__folder-menu { opacity: 1; } }
+  &__tree-row[draggable="true"] { cursor: grab; }
+  &__tree-row[data-dragging] { opacity: .55; }
+  &__tree li { position: relative; }
+  &__tree li[data-collection-drop="before"]::before,
+  &__tree li[data-collection-drop="after"]::after {
+    content: "";
+    display: block;
+    height: 2px;
+    background: var(--border-focus);
+    pointer-events: none;
+  }
+  &__tree li[data-collection-drop="inside"] > &__tree-row,
+  &__root-link[data-collection-drop="inside"] {
+    outline: 1px solid var(--border-focus);
+    border-radius: 6px;
+    background: var(--accent-primary-soft);
+  }
+  &__drag-status { color: var(--accent-primary); flex-shrink: 0; }
+  &__context-menu { max-height: calc(100dvh - 24px); overflow-y: auto; }
   &__rail-content {
     flex: 1;
     min-height: 0;
@@ -117,27 +154,11 @@
     min-width: 0;
     gap: 2px;
   }
-  &__tree-toggle {
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
+  &__tree-indicator {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
     color: var(--text-muted);
-    padding: 2px;
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 30px;
-    flex-shrink: 0;
-    @include animations.interactive-hover-transition();
-    &:hover {
-      color: var(--text-primary);
-      background: var(--bg-elevated);
-    }
-  }
-  &__tree-spacer {
-    width: 22px;
-    flex-shrink: 0;
   }
   &__folder-link {
     display: flex;
@@ -328,7 +349,6 @@
     margin-bottom: 12px;
   }
   &__folder-link:focus-visible,
-  &__tree-toggle:focus-visible,
   &__crumb:focus-visible,
   &__folder-tile:focus-visible {
     outline: 2px solid var(--border-focus);
@@ -352,6 +372,7 @@
     .library__folder-browser {
       width: 100%;
     }
+    .library__sidebar-browser { width: 100%; }
   }
   &__create-body {
     padding: 18px;

@@ -147,6 +147,7 @@ interface CollectionsState {
     collectionId: string;
     addedSchematicIds: string[];
     removedSchematicIds: string[];
+    skipRefresh?: boolean;
   }) => Promise<
     ActionResult & {
       invalidAddedSchematicIds?: string[];
@@ -164,6 +165,7 @@ interface CollectionsState {
   updateCollection: (
     collectionId: string,
     payload: FormData,
+    options?: { refresh?: boolean },
   ) => Promise<ActionResult<CollectionDetail>>;
   createCollection: (payload: FormData) => Promise<ActionResult<Collection>>;
   setCollections: (collections: Collection[]) => void;
@@ -397,6 +399,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     collectionId,
     addedSchematicIds,
     removedSchematicIds,
+    skipRefresh,
   }) => {
     const epoch = collectionAccountEpoch;
     set({ isSubmitting: true });
@@ -438,7 +441,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         };
       }
 
-      const refreshed = await get().refreshCollectionsAfterWrite(collectionId);
+      const refreshed = skipRefresh ? { success: true } : await get().refreshCollectionsAfterWrite(collectionId);
       if (epoch !== collectionAccountEpoch)
         return {
           success: false,
@@ -608,7 +611,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     set({ collectionsPage: safePage });
   },
 
-  updateCollection: async (collectionId, payload) => {
+  updateCollection: async (collectionId, payload, options) => {
     const epoch = collectionAccountEpoch;
     set({ isSubmitting: true, detailError: null });
 
@@ -629,11 +632,11 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
           "Failed to update collection.",
           response.data,
         );
-        set({ isSubmitting: false, detailError: message });
+        set({ isSubmitting: false, ...(requestedCollectionId === collectionId ? { detailError: message } : {}) });
         return { success: false, message, code: response.data?.code };
       }
 
-      const refreshed = await get().refreshCollectionsAfterWrite(collectionId);
+      const refreshed = options?.refresh === false ? { success: true, collection: null } : await get().refreshCollectionsAfterWrite(collectionId);
       if (epoch !== collectionAccountEpoch)
         return {
           success: false,
@@ -655,7 +658,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
           message: "Account changed. Reload the library.",
         };
       const message = "Failed to update collection.";
-      set({ isSubmitting: false, detailError: message });
+      set({ isSubmitting: false, ...(requestedCollectionId === collectionId ? { detailError: message } : {}) });
       return { success: false, message };
     }
   },
@@ -760,7 +763,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
       get().removeCollectionLocal(collectionId);
       set({ isSubmitting: false });
-      return { success: true, message: "Collection removed successfully." };
+      return { success: true, message: getMessage("Collection removed successfully.", response.data) };
     } catch {
       if (epoch !== collectionAccountEpoch)
         return {

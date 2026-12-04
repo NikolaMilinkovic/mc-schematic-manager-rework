@@ -14,11 +14,9 @@ import {
 } from "@mantine/core";
 import { useLocalStorage, useMediaQuery } from "@mantine/hooks";
 import {
-  IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
   IconFolder,
-  IconFolderOpen,
   IconFolderPlus,
   IconFolders,
   IconFolderSymlink,
@@ -39,7 +37,9 @@ import Loading from "../../components/loading/Loading";
 import BrowseSchematics from "../browse_schematics/BrowseSchematics";
 import CollectionDetails from "../collections/components/collection_details/CollectionDetails";
 import AddCollection from "../collections/components/add_collection/AddCollection";
-import LibraryFolderSearch from "./LibraryFolderSearch";
+import LibrarySidebar, { type SidebarAction } from "./LibrarySidebar";
+import LibraryActionPanel, { type LibraryAction } from "./LibraryActionPanel";
+import { useLibraryExpansion } from "./useLibraryExpansion";
 import SchematicDragProvider from "./SchematicDragProvider";
 import SchematicCollectionLink from "./SchematicCollectionLink";
 import {
@@ -52,92 +52,6 @@ import {
   type LibraryNode,
 } from "./libraryTree";
 import "./library.scss";
-
-type BranchProps = {
-  node: LibraryNode;
-  nodes: LibraryNode[];
-  selectedId?: string;
-  expanded: Set<string>;
-  ancestors: Set<string>;
-  collapsed: Set<string>;
-  onToggle: (id: string) => void;
-  onNavigate: () => void;
-};
-
-function FolderBranch({
-  node,
-  nodes,
-  selectedId,
-  expanded,
-  ancestors,
-  collapsed,
-  onToggle,
-  onNavigate,
-}: BranchProps) {
-  const contentId = useId();
-  const children = collectionChildren(nodes, node._id);
-  const open =
-    !collapsed.has(node._id) &&
-    (expanded.has(node._id) || ancestors.has(node._id));
-  return (
-    <li>
-      <div className="library__tree-row">
-        {children.length > 0 ? (
-          <button
-            type="button"
-            className="library__tree-toggle"
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
-            aria-expanded={open}
-            aria-controls={contentId}
-            onClick={() => onToggle(node._id)}
-          >
-            {open ? (
-              <IconChevronDown size={14} />
-            ) : (
-              <IconChevronRight size={14} />
-            )}
-          </button>
-        ) : (
-          <span className="library__tree-spacer" />
-        )}
-        <SchematicCollectionLink
-          collectionId={node._id}
-          to={collectionPath(node._id)}
-          onClick={onNavigate}
-          title={node.name}
-          aria-current={selectedId === node._id ? "page" : undefined}
-          className="library__folder-link"
-        >
-          {selectedId === node._id ? (
-            <IconFolderOpen size={16} />
-          ) : (
-            <IconFolder size={16} />
-          )}
-          <span>{node.name}</span>
-        </SchematicCollectionLink>
-      </div>
-      {children.length > 0 && open && (
-        <ul id={contentId} className="library__tree-children">
-          {children.map((child) => (
-            <FolderBranch
-              key={child._id}
-              {...{
-                nodes,
-                selectedId,
-                expanded,
-                ancestors,
-                collapsed,
-                onToggle,
-                onNavigate,
-              }}
-              node={child}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
 
 export function LegacyCollectionRedirect() {
   const { id } = useParams();
@@ -168,6 +82,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
     isMoving,
     moveCollection,
     hasLoaded,
+    supportsOrdering,
   } = useLibraryStore();
   const user = useUserStore((state) => state.activeUser);
   const permissions = (
@@ -175,11 +90,6 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
       | { collection?: { add_collection?: boolean; edit_collection?: boolean } }
       | undefined
   )?.collection;
-  const [expanded, setExpanded] = useState(new Set<string>());
-  const [collapsed, setCollapsed] = useState<{
-    path: string;
-    ids: Set<string>;
-  }>({ path: "", ids: new Set() });
   const [sidebarExpanded, setSidebarExpanded] = useLocalStorage({
     key: "library-folders-expanded",
     defaultValue: true,
@@ -190,7 +100,9 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
   const [creating, setCreating] = useState<{
     parentId: string | null;
     parentName: string;
+    navigateAfterCreate?: boolean;
   } | null>(null);
+  const [sidebarAction, setSidebarAction] = useState<LibraryAction | null>(null);
   const [moving, setMoving] = useState<LibraryNode | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -200,11 +112,10 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
   const ready = hasLoaded;
   const selected = nodes.find((node) => node._id === id);
   const path = collectionAncestors(nodes, id);
-  const expansionPath = path.map((node) => node._id).join("/");
-  const collapsedFolders =
-    collapsed.path === expansionPath ? collapsed.ids : new Set<string>();
-  const ancestors = new Set(path.slice(0, -1).map((node) => node._id));
-  const children = collectionChildren(nodes, id ?? null);
+  const expansion = useLibraryExpansion(nodes, id);
+  const rootSortMode = useLibraryStore((state) => state.rootSortMode);
+  const placementUncertain = useLibraryStore((state) => state.placementUncertain);
+  const children = collectionChildren(nodes, id ?? null, rootSortMode);
   const account = libraryAccountKey();
   const storageKey =
     account && studioId ? libraryStorageKey(account, studioId) : null;
@@ -277,20 +188,11 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
     location.pathname,
   ]);
 
-  function toggleFolder(folderId: string) {
-    const open =
-      !collapsedFolders.has(folderId) &&
-      (expanded.has(folderId) || ancestors.has(folderId));
-    const nextCollapsed = new Set(collapsedFolders);
-    if (open) nextCollapsed.add(folderId);
-    else nextCollapsed.delete(folderId);
-    setCollapsed({ path: expansionPath, ids: nextCollapsed });
-    setExpanded((previous) => {
-      const next = new Set(previous);
-      if (open) next.delete(folderId);
-      else next.add(folderId);
-      return next;
-    });
+  function handleSidebarAction(action: SidebarAction, node: LibraryNode | null) {
+    setFoldersOpen(false);
+    if (action === "create") setCreating({ parentId: node?._id ?? null, parentName: node?.name ?? "Library", navigateAfterCreate: false });
+    else if (action === "move" && node) { setMoving(node); setDestination(node.parent_id ?? "root"); setMoveError(null); }
+    else if (node) setSidebarAction({ kind: action, node });
   }
 
   function renderNavigation(inDrawer: boolean): ReactNode {
@@ -329,43 +231,8 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             )}
           </ActionIcon>
         </div>
-        <LibraryFolderSearch
-          id={`${sidebarId}-${inDrawer ? "drawer" : "rail"}`}
-          expanded={show}
-          nodes={nodes}
-          onNavigate={() => setFoldersOpen(false)}
-        >
-          <nav
-            aria-label="Collection folders"
-            className="library__rail-content"
-          >
-            <Link
-              to="/library"
-              className="library__folder-link library__root-link"
-              aria-current={!id ? "page" : undefined}
-              onClick={() => setFoldersOpen(false)}
-            >
-              <IconFolders size={16} />
-              <span>Library</span>
-            </Link>
-            <ul className="library__tree">
-              {collectionChildren(nodes, null).map((node) => (
-                <FolderBranch
-                  key={node._id}
-                  node={node}
-                  {...{ nodes, expanded, ancestors }}
-                  collapsed={collapsedFolders}
-                  selectedId={id}
-                  onToggle={toggleFolder}
-                  onNavigate={() => setFoldersOpen(false)}
-                />
-              ))}
-            </ul>
-            {!nodes.length && !isLoading && !error && (
-              <Text className="library__hint">No collections yet.</Text>
-            )}
-          </nav>
-        </LibraryFolderSearch>
+        <LibrarySidebar id={`${sidebarId}-${inDrawer ? "drawer" : "rail"}`} expanded={show}
+          selectedId={id} expansion={expansion} onNavigate={() => setFoldersOpen(false)} onAction={handleSidebarAction} />
       </div>
     );
   }
@@ -536,6 +403,18 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             </Group>
           </Alert>
         )}
+        {ready && !isLoading && !error && !supportsOrdering && permissions?.edit_collection && (
+          <Alert className="library__notice" color="yellow" title="Collection ordering unavailable">
+            Reload collections to check whether ordering is available.
+            <Button variant="subtle" className="library__button" onClick={() => void fetchTree()}>
+              Reload collections
+            </Button>
+          </Alert>
+        )}
+        {placementUncertain && <Alert color="orange" className="library__notice" title="Collection move result uncertain">
+          Reload the tree and review collection placement before another move.
+          <Button variant="subtle" onClick={() => void fetchTree()}>Reload collection tree</Button>
+        </Alert>}
         <div className="library__body">
           {!ready || restore || (id && !selected) ? (
             error ? (
@@ -551,9 +430,6 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
               embedded
               backPath={collectionPath(selected?.parent_id)}
               folderContent={folderContent}
-              onCollectionChanged={() => {
-                void fetchTree();
-              }}
               onCollectionRemoved={() => {
                 navigate(collectionPath(selected?.parent_id), {
                   replace: true,
@@ -566,6 +442,10 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
           )}
         </div>
       </main>
+      {sidebarAction && <LibraryActionPanel key={`${sidebarAction.kind}:${sidebarAction.node._id}`} action={sidebarAction}
+        onClose={() => setSidebarAction(null)} onRemoved={(node) => {
+          if (id === node._id) navigate(collectionPath(node.parent_id), { replace: true });
+        }} />}
       <Drawer
         opened={foldersOpen && Boolean(isSmallScreen)}
         onClose={() => setFoldersOpen(false)}
@@ -606,7 +486,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
               onSuccess={(collection) => {
                 setCreating(null);
                 void fetchTree().then((loaded) => {
-                  if (loaded && collection)
+                  if (loaded && collection && creating.navigateAfterCreate !== false)
                     navigate(collectionPath(collection._id));
                   else if (!loaded)
                     popupMessage(

@@ -88,6 +88,7 @@ async function selectFirst(page) {
   assert.equal(menu.title, false);
   await clickText(page, "Select", '[role="menuitem"]');
   await page.waitForSelector(".schematic-card--selected");
+  await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
 }
 async function count(page, expected) {
   await page.waitForFunction(
@@ -117,6 +118,11 @@ async function setup(browser, canCopy = true, mobile = false) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   const state = {
+    nodes: nodes.map(node => ({ ...node })),
+    layoutVersion: 0,
+    orderingEnabled: true,
+    rootMode: "alphabetical",
+    reads: [],
     deleted: new Set(),
     members: new Map([
       [a, new Set(all.map((row) => row._id))],
@@ -195,27 +201,32 @@ async function setup(browser, canCopy = true, mobile = false) {
         return request.continue();
       const url = new URL(request.url()),
         path = url.pathname;
-      const post = request.postData() ? JSON.parse(request.postData()) : {};
+      state.reads.push(path);
+      let post = {};
+      if (request.postData()) {
+        if ((request.headers()["content-type"] || "").includes("application/json")) post = JSON.parse(request.postData());
+        else for (const match of request.postData().matchAll(/name="([^"]+)"\r\n\r\n([\s\S]*?)\r\n--/g)) post[match[1]] = match[2];
+      }
       let status = 200,
         body = {};
       if (path === "/collections/tree")
-        body = { studio_id: studio, collections: nodes };
+        body = { studio_id: studio, collections: state.nodes, ...(state.orderingEnabled ? { ordering_version: 1, layout_version: state.layoutVersion, root_sort_mode: state.rootMode } : {}) };
       else if (path === "/get-collections")
         body = {
-          collections: nodes.map((node) => ({
+          collections: state.nodes.map((node) => ({
             ...node,
             tags: [],
             tag_ids: [],
             schematicCount: state.members.get(node._id).size,
             image: { publicId: "x", url: "" },
           })),
-          totalCount: nodes.length,
+          totalCount: state.nodes.length,
           page: 1,
           pageSize: 100,
         };
       else if (path === "/get-collections-list")
         body = {
-          collections: nodes.map((node) => ({
+          collections: state.nodes.map((node) => ({
             collection_id: node._id,
             collection_name: node.name,
           })),
@@ -234,10 +245,11 @@ async function setup(browser, canCopy = true, mobile = false) {
           (row) =>
             !state.deleted.has(row._id) &&
             (!collectionId || state.members.get(collectionId)?.has(row._id)) &&
+            (!url.searchParams.get("collections") || url.searchParams.get("collections").split(",").some(id => state.members.get(id)?.has(row._id))) &&
             row.name.toLowerCase().includes(search),
         );
         const pageNumber = Number(url.searchParams.get("page") || 1);
-        const rows = filtered.slice((pageNumber - 1) * 100, pageNumber * 100);
+        const rows = filtered.slice((pageNumber - 1) * 100, pageNumber * 100).map(row => ({ ...row, isInCollection: state.members.get(url.searchParams.get("membershipCollectionId"))?.has(row._id) ?? false }));
         body = {
           schematics: rows,
           totalCount: filtered.length,
@@ -246,13 +258,49 @@ async function setup(browser, canCopy = true, mobile = false) {
         };
         if (collectionId)
           body.collection = {
-            ...nodes.find((node) => node._id === collectionId),
+            ...state.nodes.find((node) => node._id === collectionId),
             tags: [],
             tag_ids: [],
             schematicCount: state.members.get(collectionId).size,
             image: { publicId: "x", url: "" },
             schematics: rows,
           };
+      } else if (request.method() === "PATCH" && (path.endsWith("/placement") || path === "/collections/order")) {
+        state.mutations.push({ path, post });
+        if (state.failure === "network") return request.abort("failed");
+        if (post.layout_version !== state.layoutVersion || state.failure === "rejected") { status = 409; body = { message: "Collection order changed." }; }
+        else {
+          const parent = post.parent_id;
+          const parentNode = state.nodes.find(node => node._id === parent);
+          if (path === "/collections/order") {
+            if (parent === null) state.rootMode = "alphabetical"; else parentNode.child_sort_mode = "alphabetical";
+            for (const node of state.nodes.filter(node => node.parent_id === parent)) delete node.sort_order;
+          } else {
+            const id = path.split("/").at(-2);
+            const node = state.nodes.find(node => node._id === id);
+            const mode = parent === null ? state.rootMode : parentNode.child_sort_mode;
+            const siblings = state.nodes.filter(value => value.parent_id === parent && value._id !== id).sort((a,b) => (mode === "manual" ? (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) : 0) || a.name.localeCompare(b.name));
+            node.parent_id = parent; node.hierarchy_version++;
+            if (post.placement.type !== "auto" || mode === "manual") {
+              const index = post.placement.type === "before" ? siblings.findIndex(value => value._id === post.placement.collection_id) : siblings.length;
+              siblings.splice(index, 0, node);
+              siblings.forEach((value, i) => { value.sort_order = i; });
+              if (parent === null) state.rootMode = "manual"; else parentNode.child_sort_mode = "manual";
+            } else delete node.sort_order;
+          }
+          state.layoutVersion++;
+          body = { layout_version: state.layoutVersion, message: "Collection order saved." };
+        }
+      } else if (path.startsWith("/update-collection/")) {
+        state.mutations.push({ path, post });
+        const node = state.nodes.find(node => node._id === path.split("/").at(-1));
+        node.name = post.name; state.layoutVersion++;
+        body = { message: "Collection saved." };
+      } else if (path.startsWith("/remove-collection/")) {
+        state.mutations.push({ path, post });
+        const id = path.split("/").at(-1);
+        if (state.nodes.some(node => node.parent_id === id)) { status=409; body={message:"Move child collections first."}; }
+        else { state.nodes = state.nodes.filter(node => node._id !== id); state.members.delete(id); state.layoutVersion++; body={message:"Collection deleted."}; }
       } else if (path.endsWith("/fawe-string")) {
         if (state.copyDelay) await sleep(state.copyDelay);
         return request.respond({
@@ -405,7 +453,7 @@ if (require.main === module) (async () => {
     ).boundingBox();
     await page.mouse.move(dragBox.x + 40, dragBox.y + 100);
     await page.mouse.down();
-    await sleep(400);
+    await sleep(180);
     await page.mouse.move(dragBox.x + 60, dragBox.y + 100);
     await sleep(1200);
     await page.mouse.up();
@@ -416,9 +464,9 @@ if (require.main === module) (async () => {
     ).boundingBox();
     await page.mouse.move(holdBox.x + 30, holdBox.y + holdBox.height / 2);
     await page.mouse.down();
-    await sleep(400);
+    await sleep(180);
     await count(page, 0);
-    await sleep(550);
+    await sleep(320);
     await count(page, 1);
     await page.mouse.up();
     await count(page, 1);
@@ -426,6 +474,8 @@ if (require.main === module) (async () => {
     await page.click(".schematic-card__primary", { offset: { x: 7, y: 7 } });
     await count(page, 0);
     await selectFirst(page);
+    await page.hover(".schematic-card__demo-button");
+    await sleep(250);
     await page.click(".schematic-card__demo-button");
     await page.waitForSelector('[role="dialog"]');
     await count(page, 1);
@@ -524,7 +574,7 @@ if (require.main === module) (async () => {
     );
     await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
     await clickText(page, "Clear selection");
-    await count(page, 0);
+    await page.waitForFunction(() => document.querySelector(".schematic-selection")?.textContent.includes("Result uncertain") && !document.querySelector(".schematic-selection")?.textContent.includes("Selected:"));
     state.failure = null;
     await page.reload({ waitUntil: "networkidle0" });
     await selectFirst(page);

@@ -12,8 +12,9 @@ export default function SchematicCollectionLink({
   const [hovered, setHovered] = useState<SchematicDragSession | null>(null);
   const over = Boolean(drag?.session && hovered === drag.session);
   const allowed = Boolean(drag?.session?.canDrop(collectionId));
+  const action = drag?.session?.sourceCollectionId && !drag.copy ? "Move" : "Add";
   const hint = allowed && drag?.session
-    ? `${drag.session.sourceCollectionId ? "Move" : "Add"} ${drag.session.count} schematic${drag.session.count === 1 ? "" : "s"} to ${title}`
+    ? `${action} ${drag.session.count} schematic${drag.session.count === 1 ? "" : "s"} to ${title}`
     : undefined;
   function accepts(event: DragEvent<HTMLAnchorElement>) {
     return event.dataTransfer.types.includes(SCHEMATIC_DRAG_TYPE);
@@ -35,8 +36,9 @@ export default function SchematicCollectionLink({
       onDragOver={(event) => {
         if (!accepts(event)) return;
         event.preventDefault();
+        drag?.updateCopy(event.altKey);
         event.dataTransfer.dropEffect = allowed
-          ? drag?.session?.sourceCollectionId ? "move" : "copy"
+          ? drag?.session?.sourceCollectionId && !event.altKey ? "move" : "copy"
           : "none";
         setHovered(allowed ? drag?.session ?? null : null);
       }}
@@ -49,11 +51,11 @@ export default function SchematicCollectionLink({
         if (!accepts(event)) return;
         event.preventDefault();
         event.stopPropagation();
-        drag?.drop(collectionId);
+        drag?.drop(collectionId, event.altKey);
       }}
     >
       {children}
-      {allowed && over && <span className="library__drop-label">{drag?.session?.sourceCollectionId ? "Move" : "Add"} {drag?.session?.count}</span>}
+      {allowed && over && <span role="status" className="library__drop-label">{action} {drag?.session?.count}</span>}
     </Link>
   );
 }

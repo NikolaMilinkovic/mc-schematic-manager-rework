@@ -442,6 +442,7 @@ function BrowseSchematics({
                       selectionMode={selection.state.active}
                       selected={selection.state.items.has(schematic._id)}
                       onSelect={selection.select}
+                      onAddToCollection={(item) => selection.open("add", undefined, undefined, item)}
                       actionsDisabled={selection.locked}
                       interactionScope={selection.interactionScope}
                       onUncertain={selection.markUnknown}
@@ -461,6 +462,7 @@ function BrowseSchematics({
                       selectionMode={selection.state.active}
                       selected={selection.state.items.has(schematic._id)}
                       onSelect={selection.select}
+                      onAddToCollection={(item) => selection.open("add", undefined, undefined, item)}
                       actionsDisabled={selection.locked}
                       interactionScope={selection.interactionScope}
                       selectionDrag={isLoading ? undefined : selection.drag}

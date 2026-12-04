@@ -69,7 +69,7 @@ export default function SchematicSelectionToolbar({
   useEffect(() => {
     if (needsDestination) void fetchTree();
   }, [needsDestination, fetchTree]);
-  if (!state.items.size) return null;
+  if (!state.items.size && !dialog && !state.unknown && !state.busy) return null;
   const disabled = selection.locked || !state.items.size || pageLoading;
   const title =
     dialog?.action === "delete"
@@ -90,7 +90,7 @@ export default function SchematicSelectionToolbar({
 
   return (
     <section className="schematic-selection" aria-label="Schematic selection">
-      <Group gap="xs" wrap="nowrap" className="schematic-selection__controls">
+      {state.items.size > 0 && <Group gap="xs" wrap="nowrap" className="schematic-selection__controls">
         <Text fw={600} aria-live="polite">
           Selected: {state.items.size}
         </Text>
@@ -140,6 +140,12 @@ export default function SchematicSelectionToolbar({
               {collectionId ? "Move to collection" : "Add to collection"}
             </Button>
             {collectionId && (
+              <Button variant="default" size="xs" disabled={disabled}
+                onClick={() => selection.open("add", collectionId, collectionName)}>
+                Add to collection
+              </Button>
+            )}
+            {collectionId && (
               <Button
                 variant="default"
                 size="xs"
@@ -166,7 +172,8 @@ export default function SchematicSelectionToolbar({
             Delete
           </Button>
         )}
-      </Group>
+      </Group>}
+      {state.busy && !state.items.size && <Text size="sm" role="status">Updating schematic…</Text>}
       {state.unknown && (
         <Alert color="orange" mt="xs" title="Result uncertain">
           Reload and review the library before another action.{" "}
@@ -235,8 +242,8 @@ export default function SchematicSelectionToolbar({
             <Stack gap="md">
               <Text c="var(--text-secondary)" size="sm">
                 {dialog.ids.length} schematic
-                {dialog.ids.length === 1 ? "" : "s"}, including selections on
-                other pages.
+                {dialog.ids.length === 1 ? "" : "s"}
+                {dialog.singleItem ? "." : ", including selections on other pages."}
                 {dialog.action === "move" &&
                   ` Move from “${dialog.sourceCollectionName}”. Other collection memberships are kept.`}
               </Text>
