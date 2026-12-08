@@ -3,7 +3,6 @@ import {
   ActionIcon,
   Button,
   Card,
-  Drawer,
   Group,
   Pagination,
   Stack,
@@ -11,7 +10,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useDisclosure, useMediaQuery } from "@mantine/hooks";
+import { useDisclosure } from "@mantine/hooks";
 import {
   IconAdjustmentsHorizontal,
   IconArrowLeft,
@@ -20,10 +19,10 @@ import {
   IconLayoutGrid,
   IconLayoutRows,
   IconSearch,
-  IconX,
 } from "@tabler/icons-react";
 import { useNavigate, useParams } from "react-router-dom";
 import ActionConfirmModal from "../../../../components/actionConfirmModal/ActionConfirmModal";
+import AppModal from "../../../../components/appModal/AppModal";
 import SchematicRendererModal from "../../../../components/schematicRendererModal/SchematicRendererModal";
 import customFetch from "../../../../lib/custom_fetch";
 import { popupMessage } from "../../../../lib/popupMessage";
@@ -39,6 +38,7 @@ import ManageSchematicsModal from "./ManageSchematicsModal";
 import CollectionEditor from "./CollectionEditor";
 import CreateSchematicModal from "./CreateSchematicModal";
 import "./collectionDetails.scss";
+import { useSchematicPersonalStore } from "../../../../store/schematic_personal_store";
 import Loading from "../../../../components/loading/Loading";
 import { useUserStore } from "../../../../store/user_store";
 
@@ -95,6 +95,8 @@ function CollectionDetails({
     (state) => state.clearActiveCollection,
   );
 
+  const personalScope = useSchematicPersonalStore((state) => state.scope);
+
   const [displayMode, setDisplayMode] = useState<"cards" | "rows">(() => {
     const saved = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY);
     return saved === "rows" ? "rows" : "cards";
@@ -109,7 +111,7 @@ function CollectionDetails({
   }, [forgetSelectedSchematic]);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingSchematic, setEditingSchematic] = useState<Schematic | null>(
     null,
   );
@@ -120,10 +122,9 @@ function CollectionDetails({
   );
   const [createSchematicOpen, setCreateSchematicOpen] = useState(false);
   const [addSchematicsOpen, setAddSchematicsOpen] = useState(false);
-  const [sidebarOpened, { open: openSidebar, close: closeSidebar }] =
+  const [detailsOpened, { open: openDetails, close: closeDetails }] =
     useDisclosure(false);
-  const isSmallScreen = useMediaQuery("(max-width: 980px)");
-  const isCompactLayout = embedded || isSmallScreen;
+  const [editorBusy, setEditorBusy] = useState(false);
   const sectionClass = `collection-details${embedded ? " collection-details--embedded" : " page-fade-in"}`;
   const totalPages = Math.max(
     1,
@@ -150,6 +151,7 @@ function CollectionDetails({
   }, [
     activeCollectionPage,
     activeCollectionPageSize,
+    personalScope,
     fetchCollection,
     id,
     searchTerm,
@@ -180,12 +182,6 @@ function CollectionDetails({
 
 
   useEffect(() => {
-    if (!isCompactLayout) {
-      closeSidebar();
-    }
-  }, [closeSidebar, isCompactLayout]);
-
-  useEffect(() => {
     localStorage.setItem(LAYOUT_MODE_STORAGE_KEY, displayMode);
   }, [displayMode]);
 
@@ -203,11 +199,11 @@ function CollectionDetails({
 
   const handleOpenEdit = useCallback((schematic: Schematic) => {
     setEditingSchematic(schematic);
-    setEditDrawerOpen(true);
+    setEditModalOpen(true);
   }, []);
 
-  function handleCloseEditDrawer() {
-    setEditDrawerOpen(false);
+  function handleCloseEditModal() {
+    setEditModalOpen(false);
     setEditingSchematic(null);
   }
 
@@ -348,18 +344,16 @@ function CollectionDetails({
           }}
         />
         <EditSchematic
-          opened={editDrawerOpen}
+          opened={editModalOpen}
           schematic={editingSchematic}
-          onClose={handleCloseEditDrawer}
+          onClose={handleCloseEditModal}
           onUpdated={() => {
             selection.reset();
             if (!id) {
               return;
             }
 
-            void useCollectionsStore
-              .getState()
-              .refreshCollectionsAfterWrite(id);
+            void refreshSchematicWorkspace(undefined, "edit");
           }}
         />
         <ManageSchematicsModal
@@ -368,84 +362,65 @@ function CollectionDetails({
           collectionId={activeCollection._id}
           collectionName={activeCollection.name}
         />
-        <Drawer
-          opened={sidebarOpened}
-          onClose={closeSidebar}
-          position="left"
-          size={380}
-          withCloseButton={false}
-          classNames={{
-            content: "collection-details__drawer",
-            body: "collection-details__drawer-body",
+        <AppModal
+          opened={detailsOpened}
+          onClose={() => {
+            if (!removeConfirmOpen) closeDetails();
           }}
+          title="Collection Details"
+          size="lg"
+          busy={editorBusy || isSubmitting}
+          closeLabel="Close collection details"
         >
-          <div className="collection-details__drawer-header">
-            <Text className="collection-details__drawer-title">
-              Collection Details
-            </Text>
-            <ActionIcon
-              variant="subtle"
-              radius="sm"
-              onClick={closeSidebar}
-              className="collection-details__drawer-close ui-close-button"
-              aria-label="Close collection details"
-            >
-              <IconX size={16} />
-            </ActionIcon>
-          </div>
-
-          <div className="collection-details__drawer-content">
-            <CollectionEditor key={collection._id} collection={collection} compact={isCompactLayout}
-                  onDelete={() => { setRemoveError(null); setRemoveConfirmOpen(true); }} onSaved={onCollectionChanged} />
-          </div>
-        </Drawer>
+          <CollectionEditor
+            key={collection._id}
+            collection={collection}
+            onDelete={() => {
+              setRemoveError(null);
+              setRemoveConfirmOpen(true);
+            }}
+            onSaved={onCollectionChanged}
+            onSubmittingChange={setEditorBusy}
+          />
+        </AppModal>
 
         <main className="collection-details__content">
           <div className="collection-details__layout">
-            {!isCompactLayout && <CollectionEditor key={collection._id} collection={collection} compact={false}
-              onDelete={() => { setRemoveError(null); setRemoveConfirmOpen(true); }} onSaved={onCollectionChanged} />}
-
             <Card
               className="collection-details__schematics-card"
               radius="sm"
               p="lg"
             >
               <div className="collection-details__schematics-header">
-                {isCompactLayout && (
-                  <div className="collection-details__schematics-title-wrap">
-                    <Title
-                      order={2}
-                      className="collection-details__schematics-title"
-                    >
-                      {collection.name}
-                    </Title>
-                  </div>
-                )}
+                <div className="collection-details__schematics-title-wrap">
+                  <Title
+                    order={2}
+                    className="collection-details__schematics-title"
+                  >
+                    {collection.name}
+                  </Title>
+                </div>
 
                 <div className="collection-details__schematics-toolbar">
                   <div className="collection-details__schematics-actions">
-                    {isCompactLayout && (
-                      <>
-                        <ActionIcon
-                          radius="sm"
-                          variant="subtle"
-                          aria-label="Back to collections"
-                          onClick={() => navigate(backPath)}
-                          className="ui-icon-button-template ui-icon-button-template--neutral collection-details__schematics-action collection-details__schematics-back-button"
-                        >
-                          <IconArrowLeft size={18} />
-                        </ActionIcon>
-                        <Button
-                          radius="sm"
-                          variant="subtle"
-                          leftSection={<IconAdjustmentsHorizontal size={16} />}
-                          onClick={openSidebar}
-                          className="ui-button-template ui-button-template--surface collection-details__schematics-action collection-details__schematics-action--sidebar"
-                        >
-                          Details
-                        </Button>
-                      </>
-                    )}
+                    <ActionIcon
+                      radius="sm"
+                      variant="subtle"
+                      aria-label="Back to collections"
+                      onClick={() => navigate(backPath)}
+                      className="ui-icon-button-template ui-icon-button-template--neutral collection-details__schematics-action collection-details__schematics-back-button"
+                    >
+                      <IconArrowLeft size={18} />
+                    </ActionIcon>
+                    <Button
+                      radius="sm"
+                      variant="subtle"
+                      leftSection={<IconAdjustmentsHorizontal size={16} />}
+                      onClick={openDetails}
+                      className="ui-button-template ui-button-template--surface collection-details__schematics-action collection-details__schematics-action--details"
+                    >
+                      Details
+                    </Button>
                     <Button
                       radius="sm"
                       variant="subtle"

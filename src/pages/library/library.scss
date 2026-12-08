@@ -154,6 +154,10 @@
     min-width: 0;
     gap: 2px;
   }
+  &__pin {
+    flex-shrink: 0;
+    color: var(--accent-primary);
+  }
   &__tree-indicator {
     width: 14px;
     height: 14px;
@@ -374,26 +378,7 @@
     }
     .library__sidebar-browser { width: 100%; }
   }
-  &__create-body {
-    padding: 18px;
-    overflow-x: hidden;
-    .add-collection-panel__form {
-      width: 100%;
-    }
-    .add-collection-panel__title {
-      width: calc(100% - 30px);
-    }
-  }
-  &__modal {
-    @include side-panel.side-panel-shell($surface-opacity: 96%);
-  }
-  &__modal-header {
-    background: transparent;
-  }
-  &__modal-title {
-    color: var(--text-primary);
-    font-weight: 700;
-  }
+
 }
 
 .schematic-drag-preview {
@@ -411,10 +396,7 @@
 
 .schematic-card__primary[draggable="true"],
 .schematic-row__primary[draggable="true"] {
-  cursor: grab;
-  &:active {
-    cursor: grabbing;
-  }
+  cursor: pointer;
 }
 
 .browse-schematics--embedded {

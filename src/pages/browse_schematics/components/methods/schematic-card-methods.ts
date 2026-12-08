@@ -1,5 +1,7 @@
 import customFetch from "../../../../lib/custom_fetch";
 import { popupMessage } from "../../../../lib/popupMessage";
+import { recordSchematicRetrieval, RETRIEVAL_RECEIPT_LIFETIME_MS } from "../../../../lib/schematicRetrievals";
+import { personalRequest, personalSessionCurrent, syncPersonalScope, useSchematicPersonalStore } from "../../../../store/schematic_personal_store";
 
 type DownloadSchematicParams = {
   schematicId: string;
@@ -46,26 +48,22 @@ export async function copySchematicStringAction(
   schematicId: string,
   options: { signal?: AbortSignal; isCurrent?: () => boolean } = {},
 ): Promise<boolean> {
+  const session = syncPersonalScope();
   const isCurrent = () =>
-    !options.signal?.aborted && (options.isCurrent?.() ?? true);
+    personalSessionCurrent(session) && !options.signal?.aborted && (options.isCurrent?.() ?? true);
   try {
-    if (!isCurrent()) return false;
-    const response = await customFetch<Response>(
+    if (!session || !isCurrent()) return false;
+    const expiresAt = Date.now() + RETRIEVAL_RECEIPT_LIFETIME_MS;
+    const response = await personalRequest<string>(session,
       `/schematics/${schematicId}/fawe-string`,
       "GET",
       undefined,
-      {},
-      options.signal,
+      { signal: options.signal, responseType: "text" },
     );
     if (!isCurrent()) return false;
     if (response.status >= 400) throw new Error("Schematic copy failed.");
 
-    let displayUrl = "";
-    if (response.data instanceof Response) {
-      displayUrl = await response.data.text();
-    } else if (typeof response.data === "string") {
-      displayUrl = response.data;
-    }
+    const displayUrl = response.data ?? "";
 
     if (!isCurrent()) return false;
     if (!displayUrl.trim()) {
@@ -74,8 +72,11 @@ export async function copySchematicStringAction(
     }
 
     await navigator.clipboard.writeText(displayUrl);
-    if (!isCurrent()) return false;
-    popupMessage("Schematic copied to clipboard.", "success");
+    if (isCurrent()) popupMessage("Schematic copied to clipboard.", "success");
+    if (personalSessionCurrent(session)) {
+      void recordSchematicRetrieval(session, schematicId, response.headers.get("X-Schematic-Retrieval-Receipt"), expiresAt);
+    }
+    // Clipboard success survives visual cancellation; callers still scope their feedback.
     return true;
   } catch {
     if (!isCurrent()) return false;
@@ -87,6 +88,7 @@ export async function copySchematicStringAction(
 export async function deleteSchematicAction(
   schematicId: string,
 ): Promise<boolean> {
+  const session = syncPersonalScope();
   try {
     const response = await customFetch<unknown>(
       `/schematics/${schematicId}`,
@@ -94,6 +96,7 @@ export async function deleteSchematicAction(
     );
 
     if (response.status === 200 || response.status === 201) {
+      if (personalSessionCurrent(session)) useSchematicPersonalStore.getState().forget([schematicId]);
       popupMessage("Schematic deleted.", "success");
       return true;
     }

@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import customFetch from "../lib/custom_fetch";
+import { schematicMembershipWrites } from "../lib/schematicMembershipWrites";
 import { useUserStore } from "./user_store";
 import type { Schematic } from "./schematic_store";
+import { useSchematicPersonalStore, capturePersonalRead, personalReadCurrent, personalReadScopeCurrent } from "./schematic_personal_store";
 
 export interface CollectionImage {
   publicId: string;
@@ -229,6 +231,20 @@ let latestOptionsRequestId = 0;
 let collectionAccountEpoch = 0;
 let requestedCollectionId: string | null = null;
 let loadedCollectionQuery: string | null = null;
+let personalDetailRefetch = false;
+let personalDetailScheduled = false;
+let pendingPersonalDetail: { collectionId: string; page: number; pageSize: number; search: string } | null = null;
+function queuePersonalDetail() {
+  if (personalDetailScheduled) return;
+  personalDetailScheduled = true;
+  queueMicrotask(() => {
+    personalDetailScheduled = false;
+    const query = pendingPersonalDetail;
+    if (!personalDetailRefetch || !query || requestedCollectionId !== query.collectionId || useSchematicPersonalStore.getState().pending.size) return;
+    personalDetailRefetch = false;
+    void useCollectionsStore.getState().fetchCollection(query.collectionId, query);
+  });
+}
 
 function invalidateCollectionReads(collectionId?: string) {
   latestCollectionsFetchRequestId++;
@@ -473,7 +489,19 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   },
 
   fetchCollection: async (collectionId, options) => {
+    const epoch = collectionAccountEpoch;
+    if (schematicMembershipWrites.pending) await schematicMembershipWrites.wait();
+    if (epoch !== collectionAccountEpoch) return null;
+    const membershipRevision = schematicMembershipWrites.revision;
+    const personalRead = capturePersonalRead();
+    personalDetailRefetch = false;
     const requestId = ++latestCollectionFetchRequestId;
+    const current = () => {
+      if (requestId !== latestCollectionFetchRequestId || membershipRevision !== schematicMembershipWrites.revision) return false;
+      if (personalReadCurrent(personalRead)) return true;
+      if (personalReadScopeCurrent(personalRead)) { personalDetailRefetch = true; queuePersonalDetail(); }
+      return false;
+    };
     requestedCollectionId = collectionId;
 
     const {
@@ -484,6 +512,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     let targetPage = options?.page ?? activeCollectionPage;
     const targetPageSize = options?.pageSize ?? activeCollectionPageSize;
     const targetSearch = options?.search ?? activeCollectionSearchTerm;
+    pendingPersonalDetail = { collectionId, page: targetPage, pageSize: targetPageSize, search: targetSearch };
 
     const queryKey = (page: number) =>
       JSON.stringify([collectionId, page, targetPageSize, targetSearch.trim()]);
@@ -513,7 +542,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
         "GET",
       );
 
-      if (requestId !== latestCollectionFetchRequestId) {
+      if (!current()) {
         return null;
       }
 
@@ -539,7 +568,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
           `/get-collection/${collectionId}?${params.toString()}`,
           "GET",
         );
-        if (requestId !== latestCollectionFetchRequestId) return null;
+        if (!current()) return null;
         if (response.status >= 400 || !response.data?.collection) {
           set({
             isDetailLoading: false,
@@ -561,6 +590,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       }
 
       loadedCollectionQuery = queryKey(targetPage);
+      useSchematicPersonalStore.getState().merge(collection.schematics, true);
       set((state) => ({
         activeCollectionPage: targetPage,
         activeCollection: collection,
@@ -574,7 +604,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
       return collection;
     } catch (error) {
-      if (requestId !== latestCollectionFetchRequestId) {
+      if (!current()) {
         return null;
       }
 
@@ -824,6 +854,21 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     });
   },
 }));
+
+useSchematicPersonalStore.subscribe((state, previous) => {
+  if (state.unavailable !== previous.unavailable && state.unavailable.length) {
+    useCollectionsStore.setState((listing) => {
+      const collection = listing.activeCollection;
+      if (!collection) return {};
+      const schematics = collection.schematics.filter((item) => !state.unavailable.includes(item._id));
+      return { activeCollection: { ...collection, schematics }, activeCollectionTotalCount: Math.max(0, listing.activeCollectionTotalCount - collection.schematics.length + schematics.length) };
+    });
+  }
+  if (state.scope !== previous.scope) {
+    personalDetailRefetch = false;
+    useCollectionsStore.getState().clearActiveCollection();
+  } else if (!state.pending.size) queuePersonalDetail();
+});
 
 useUserStore.subscribe((state, previous) => {
   const key = (user: typeof state.activeUser) =>

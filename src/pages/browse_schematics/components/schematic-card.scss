@@ -136,7 +136,9 @@
     @include card.card-image-placeholder();
   }
 
-  &__demo-button {
+  &__demo-button,
+  &__favorite-button,
+  &__menu-button {
     position: absolute;
     z-index: 14;
     bottom: 24px;
@@ -166,6 +168,26 @@
 
     svg {
       stroke-width: 2;
+    }
+  }
+
+  &__menu-button[data-has-preview="true"] {
+    right: 70px;
+  }
+
+  &__favorite-button[data-has-preview="true"],
+  &__menu-button[data-has-favorite="true"] { right: 70px; }
+  &__menu-button[data-has-preview="true"][data-has-favorite="true"] { right: 116px; }
+  &__favorite-button[aria-pressed="true"] { color: var(--mantine-color-yellow-5); }
+  &__favorite-button:disabled { cursor: default; opacity: 0.5; }
+
+  &__menu-button {
+    @media (hover: hover) and (pointer: fine) {
+      display: none;
+    }
+
+    @media (any-pointer: coarse) {
+      display: flex;
     }
   }
 

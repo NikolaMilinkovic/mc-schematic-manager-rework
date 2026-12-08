@@ -1,0 +1,74 @@
+@use "../../global/side-panel.scss" as side-panel;
+
+.app-modal {
+  &__content {
+    border: 1px solid var(--border-default);
+    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+    box-shadow: 0 20px 44px color-mix(in srgb, var(--black) 42%, transparent);
+  }
+
+  &__header {
+    align-items: center;
+    gap: 14px;
+    padding: 18px 18px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-elevated) 92%, transparent),
+      color-mix(in srgb, var(--bg-surface) 88%, transparent)
+    );
+  }
+
+  &__title-slot {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__title {
+    color: var(--text-primary);
+    line-height: 1.1;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  & &__body {
+    padding: 0.95rem 18px 18px;
+    overflow-wrap: anywhere;
+
+    .app-modal__field-label,
+    .file-input__label,
+    .img-input__label,
+    .tags-input__label,
+    .collections-picker__label {
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: normal;
+      margin: 0 0 8px;
+    }
+
+    .app-modal__field-input,
+    .file-input__input,
+    .img-input__trigger,
+    .tags-input__input,
+    .collections-picker__input {
+      @include side-panel.side-panel-input();
+      border-radius: 6px;
+      font-size: 0.875rem;
+      --input-placeholder-color: var(--text-muted);
+    }
+
+    .app-modal__field-input::placeholder,
+    .tags-input input::placeholder,
+    .collections-picker__input-field::placeholder {
+      color: var(--text-muted);
+      opacity: 1;
+    }
+
+    .img-input__trigger:focus-visible {
+      outline: 2px solid var(--border-focus);
+      outline-offset: 2px;
+    }
+  }
+}

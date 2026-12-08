@@ -30,6 +30,7 @@ export default function LibraryFolderSearch({
   nodes,
   onNavigate,
   children,
+  systemViews,
   renderFolder,
   onSearchChange,
   clearVersion = 0,
@@ -39,6 +40,7 @@ export default function LibraryFolderSearch({
   nodes: LibraryNode[];
   onNavigate: () => void;
   children: ReactNode;
+  systemViews?: ReactNode;
   renderFolder?: (id: string, label: string) => ReactNode;
   onSearchChange?: (searching: boolean) => void;
   clearVersion?: number;
@@ -142,6 +144,7 @@ export default function LibraryFolderSearch({
         }
         classNames={{ input: "ui-input-template library__input" }}
       />
+      {systemViews}
       {!query ? (
         children
       ) : (

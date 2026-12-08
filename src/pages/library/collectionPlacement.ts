@@ -30,6 +30,8 @@ export function collectionPlacement(
     return source.parent_id === parent
       ? null
       : { parent, placement: { type: "auto" } };
+  // Pins stay ahead of unpinned siblings, even during manual reordering.
+  if (Boolean(source.is_pinned) !== Boolean(target.is_pinned)) return null;
   const previous = groups.get(parent) ?? [];
   const siblings = previous.filter((node) => node._id !== source._id);
   const index = siblings.findIndex((node) => node._id === target._id);

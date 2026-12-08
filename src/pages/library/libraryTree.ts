@@ -5,6 +5,7 @@ export type LibraryNode = {
   hierarchy_version: number;
   child_sort_mode?: SortMode;
   sort_order?: number;
+  is_pinned?: boolean;
 };
 
 export type SortMode = "alphabetical" | "manual";
@@ -46,6 +47,7 @@ export function parseLibraryTree(value: unknown): LibraryTree {
       node.hierarchy_version < 0 ||
       (node.child_sort_mode !== undefined && !["alphabetical", "manual"].includes(node.child_sort_mode)) ||
       (node.sort_order !== undefined && (!Number.isSafeInteger(node.sort_order) || node.sort_order < 0)) ||
+      (node.is_pinned !== undefined && typeof node.is_pinned !== "boolean") ||
       nodes.has(node._id)
     ) {
       throw new Error("Invalid collection tree. Reload the library.");
@@ -114,7 +116,8 @@ export function collectionChildren(
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 function compareCollections(a: LibraryNode, b: LibraryNode, mode?: SortMode) {
-  return (mode === "manual" ? (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) : 0) ||
+  return Number(b.is_pinned === true) - Number(a.is_pinned === true) ||
+    (mode === "manual" ? (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) : 0) ||
     collator.compare(a.name, b.name) || a._id.localeCompare(b._id);
 }
 

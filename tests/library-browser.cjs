@@ -363,37 +363,13 @@ async function setup(browser, role = "owner") {
       ),
       false,
     );
-    assert.equal(await page.$(".browse-filters__toggle--active"), null);
-    await page.click(".browse-filters__toggle");
-    await page.waitForSelector(
-      '.browse-filters__drawer input[placeholder="Search name or tags"]',
-    );
-    await page.type(
-      '.browse-filters__drawer input[placeholder="Search name or tags"]',
-      "Asset",
-    );
-    await page.waitForSelector(".browse-filters__toggle--active");
-    await page.click('[aria-label="Close filters"]');
-    await page.waitForSelector(".browse-filters__drawer", { hidden: true });
-    const activeFilterColors = await page.$eval(
-      ".browse-filters__toggle",
-      (el) => {
-        const style = getComputedStyle(el);
-        return {
-          color: style.color,
-          border: style.borderTopColor,
-          background: style.backgroundColor,
-        };
-      },
-    );
-    assert.equal(activeFilterColors.color, "rgb(34, 197, 94)");
-    assert.equal(activeFilterColors.border, "rgb(22, 101, 52)");
-    assert.notEqual(activeFilterColors.background, "rgba(0, 0, 0, 0)");
+    assert.equal(await page.$eval('[aria-label="Clear schematic filters"]', (el) => el.disabled), true);
+    await page.type('.browse-filters input[placeholder="Search name or tags"]', "Asset");
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Clear schematic filters"]').disabled);
+    assert.equal(await page.$('.browse-filters .tags-input__manage-link'), null);
     await page.click('[aria-label="Clear schematic filters"]');
-    await page.waitForSelector(".browse-filters__toggle--active", {
-      hidden: true,
-    });
-    assert.equal(await page.$('[aria-label="Clear schematic filters"]'), null);
+    await page.waitForFunction(() => document.querySelector('[aria-label="Clear schematic filters"]').disabled);
+    assert.equal(await page.$eval('.browse-filters input[placeholder="Search name or tags"]', (el) => el.value), "");
     assert.equal(
       await page.$eval(".library__folders", (el) =>
         Boolean(el.querySelector(".library__section-label")),
@@ -537,12 +513,13 @@ async function setup(browser, role = "owner") {
     await selectParent(page, "Terrain");
     conflictMove = true;
     await clickText(page, "Move", '[role="dialog"]');
-    await page.waitForFunction(() =>
-      document
-        .querySelector('[role="dialog"]')
-        ?.textContent.includes("This collection moved"),
-    );
-    await clickText(page, "Reload current location", '[role="dialog"]');
+    await page.waitForSelector('[role="dialog"]', { hidden: true });
+    await page.waitForFunction(() => document.querySelector('.Toastify__toast--error')?.textContent.includes("This collection moved"));
+    assert.equal(nodes.find(n => n._id === b).parent_id, a);
+    await clickText(page, "Reload collection tree");
+    await page.waitForFunction(() => ![...document.querySelectorAll('.library__notice')].some(el => el.textContent.includes("Reload collection order")) && !document.querySelector('[aria-label="Move collection"]')?.disabled);
+    await page.click('[aria-label="Move collection"]');
+    await page.waitForSelector('[role="dialog"]');
     await selectParent(page, "Terrain");
     await clickText(page, "Move", '[role="dialog"]');
     await page.waitForSelector('[role="dialog"]', { hidden: true });
@@ -831,7 +808,7 @@ async function setup(browser, role = "owner") {
     });
     await assertTypography(upload);
     console.log(
-      "Locally loaded typography consistent across Library, portal drawer, Tags and Upload.",
+      "Locally loaded typography consistent across Library, portal modal, Tags and Upload.",
     );
     assert.deepEqual(errors, []);
     console.log("Read-only member checks passed; no browser page errors.");

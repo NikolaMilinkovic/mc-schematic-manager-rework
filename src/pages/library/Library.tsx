@@ -6,7 +6,6 @@ import {
   Button,
   Drawer,
   Group,
-  Modal,
   Select,
   Stack,
   Text,
@@ -20,6 +19,7 @@ import {
   IconFolderPlus,
   IconFolders,
   IconFolderSymlink,
+  IconPin,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -34,9 +34,10 @@ import { useUserStore } from "../../store/user_store";
 import { useCollectionsStore } from "../../store/collections_store";
 import { popupMessage } from "../../lib/popupMessage";
 import Loading from "../../components/loading/Loading";
+import AppModal from "../../components/appModal/AppModal";
 import BrowseSchematics from "../browse_schematics/BrowseSchematics";
 import CollectionDetails from "../collections/components/collection_details/CollectionDetails";
-import AddCollection from "../collections/components/add_collection/AddCollection";
+import AddCollectionModal from "../collections/components/add_collection/AddCollectionModal";
 import LibrarySidebar, { type SidebarAction } from "./LibrarySidebar";
 import LibraryActionPanel, { type LibraryAction } from "./LibraryActionPanel";
 import { useLibraryExpansion } from "./useLibraryExpansion";
@@ -48,10 +49,14 @@ import {
   collectionPath,
   libraryStorageKey,
   moveDestinations,
-  rememberedCollection,
   type LibraryNode,
 } from "./libraryTree";
 import "./library.scss";
+import { useSchematicPersonalStore } from "../../store/schematic_personal_store";
+import type { SchematicView } from "../../store/schematic_store";
+import { rememberedLibraryLocation, personalViewTitle } from "./libraryLocation";
+import { usePersonalWorkspace } from "./usePersonalWorkspace";
+import { refreshSchematicWorkspace } from "../../lib/schematicBulkActions";
 
 export function LegacyCollectionRedirect() {
   const { id } = useParams();
@@ -59,18 +64,24 @@ export function LegacyCollectionRedirect() {
   return <Navigate to={`${collectionPath(id)}${search}${hash}`} replace />;
 }
 
-export default function Library({ restore = false }: { restore?: boolean }) {
+export default function Library({ restore = false, view = "library" }: { restore?: boolean; view?: SchematicView }) {
   const epoch = useLibraryStore((state) => state.accountEpoch);
   const account = useUserStore((state) => state.activeUser);
   return (
     <SchematicDragProvider key={`${String(account?._id)}:${epoch}`}>
-      <LibraryWorkspace restore={restore} />
+      <LibraryWorkspace restore={restore} systemView={view} />
     </SchematicDragProvider>
   );
 }
 
-function LibraryWorkspace({ restore }: { restore: boolean }) {
+function LibraryWorkspace({ restore, systemView }: { restore: boolean; systemView: SchematicView }) {
   const { id } = useParams();
+  const view = id ? "collection" : systemView;
+  const personal = view === "favorites" || view === "frequently-used";
+  const capability = useSchematicPersonalStore((state) => state.capability);
+  const personalScope = useSchematicPersonalStore((state) => state.scope);
+  const uncertain = useSchematicPersonalStore((state) => state.uncertain);
+  usePersonalWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
   const {
@@ -105,17 +116,16 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
   const [sidebarAction, setSidebarAction] = useState<LibraryAction | null>(null);
   const [moving, setMoving] = useState<LibraryNode | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
-  const [moveError, setMoveError] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
   const sidebarId = useId();
-  const routeKey = restore ? "entry" : (id ?? "root");
+  const routeKey = restore ? "entry" : (id ?? view);
   const ready = hasLoaded;
   const selected = nodes.find((node) => node._id === id);
   const path = collectionAncestors(nodes, id);
   const expansion = useLibraryExpansion(nodes, id);
   const rootSortMode = useLibraryStore((state) => state.rootSortMode);
   const placementUncertain = useLibraryStore((state) => state.placementUncertain);
-  const children = collectionChildren(nodes, id ?? null, rootSortMode);
+  const children = personal ? [] : collectionChildren(nodes, id ?? null, rootSortMode);
   const account = libraryAccountKey();
   const storageKey =
     account && studioId ? libraryStorageKey(account, studioId) : null;
@@ -124,9 +134,12 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
     void fetchTree();
   }, [fetchTree, routeKey, reloadVersion]);
 
+  useEffect(() => { void useSchematicPersonalStore.getState().loadCapabilities(); }, [studioId, account, personalScope]);
+
   useEffect(() => {
     const refresh = () => {
       setReloadVersion((value) => value + 1);
+      void refreshSchematicWorkspace(undefined, "focus");
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
@@ -148,8 +161,8 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
       } catch {
         /* Storage may be disabled. */
       }
-      const remembered = rememberedCollection(saved, nodes);
-      navigate(collectionPath(remembered.id), {
+      const remembered = rememberedLibraryLocation(saved, nodes);
+      navigate(remembered.path, {
         replace: true,
         state: remembered.unavailable
           ? {
@@ -171,7 +184,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
       return;
     }
     try {
-      localStorage.setItem(storageKey, JSON.stringify(id ?? null));
+      localStorage.setItem(storageKey, JSON.stringify(id ? id : personal ? { view } : null));
     } catch {
       /* Navigation works without browser storage. */
     }
@@ -186,12 +199,14 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
     selected,
     navigate,
     location.pathname,
+    personal,
+    view,
   ]);
 
   function handleSidebarAction(action: SidebarAction, node: LibraryNode | null) {
     setFoldersOpen(false);
     if (action === "create") setCreating({ parentId: node?._id ?? null, parentName: node?.name ?? "Library", navigateAfterCreate: false });
-    else if (action === "move" && node) { setMoving(node); setDestination(node.parent_id ?? "root"); setMoveError(null); }
+    else if (action === "move" && node) { setMoving(node); setDestination(node.parent_id ?? "root"); }
     else if (node) setSidebarAction({ kind: action, node });
   }
 
@@ -232,7 +247,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
           </ActionIcon>
         </div>
         <LibrarySidebar id={`${sidebarId}-${inDrawer ? "drawer" : "rail"}`} expanded={show}
-          selectedId={id} expansion={expansion} onNavigate={() => setFoldersOpen(false)} onAction={handleSidebarAction} />
+          selectedId={id} view={view} expansion={expansion} onNavigate={() => setFoldersOpen(false)} onAction={handleSidebarAction} />
       </div>
     );
   }
@@ -250,6 +265,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
           >
             <IconFolder size={20} />
             <span>{node.name}</span>
+            {node.is_pinned && <IconPin size={14} aria-label="Pinned collection" className="library__pin" />}
           </SchematicCollectionLink>
         ))}
       </div>
@@ -258,35 +274,13 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
 
   async function saveMove() {
     if (!moving || !destination) return;
-    setMoveError(null);
-    const result = await moveCollection(
+    const pending = moveCollection(
       moving,
       destination === "root" ? null : destination,
     );
-    if (!result.success) {
-      setMoveError(result.message);
-      return;
-    }
     setMoving(null);
-    popupMessage(result.message, result.refreshFailed ? "warning" : "success");
-  }
-
-  async function reloadMove() {
-    const loaded = await fetchTree();
-    const current = useLibraryStore
-      .getState()
-      .nodes.find((node) => node._id === moving?._id);
-    if (!loaded || !current) {
-      setMoveError(
-        loaded
-          ? "This collection is no longer available."
-          : "Could not reload the tree. Your selection is unchanged.",
-      );
-      return;
-    }
-    setMoving(current);
-    setDestination(current.parent_id ?? "root");
-    setMoveError(null);
+    const result = await pending;
+    if (!result.success) popupMessage(result.message, "error");
   }
 
   const moveOptions = moving
@@ -328,10 +322,11 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
               <Link
                 to="/library"
                 className="library__crumb"
-                aria-current={!id ? "page" : undefined}
+                aria-current={view === "library" ? "page" : undefined}
               >
                 Library
               </Link>
+              {personal && <span className="library__crumb" aria-current="page">{personalViewTitle(view)}</span>}
               {path.map((node) => (
                 <Link
                   key={node._id}
@@ -345,7 +340,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             </Breadcrumbs>
           </Group>
           <Group gap="xs" className="library__header-actions">
-            {permissions?.add_collection && (
+            {!personal && permissions?.add_collection && (
               <Button
                 variant="subtle"
                 className="library__button"
@@ -371,7 +366,6 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
                 onClick={() => {
                   setMoving(selected);
                   setDestination(selected.parent_id ?? "root");
-                  setMoveError(null);
                 }}
               >
                 <IconFolderSymlink size={18} />
@@ -411,11 +405,15 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             </Button>
           </Alert>
         )}
-        {placementUncertain && <Alert color="orange" className="library__notice" title="Collection move result uncertain">
-          Reload the tree and review collection placement before another move.
+        {placementUncertain && <Alert color="orange" className="library__notice" title="Reload collection order">
+          Reload the tree and review collection order before making another change.
           <Button variant="subtle" onClick={() => void fetchTree()}>Reload collection tree</Button>
         </Alert>}
         <div className="library__body">
+          {uncertain.size > 0 && <Alert color="orange" title="Favorite save result uncertain">
+            Reload personal state before trying those favorites again.
+            <Button variant="subtle" onClick={() => void useSchematicPersonalStore.getState().refreshMetadata([...uncertain])}>Reload personal state</Button>
+          </Alert>}
           {!ready || restore || (id && !selected) ? (
             error ? (
               <Text className="library__hint">
@@ -424,6 +422,12 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             ) : (
               <Loading />
             )
+          ) : personal && capability !== "supported" ? (
+            capability === "loading" || capability === "idle" ? <Loading /> :
+              <Alert title={`${personalViewTitle(view)} unavailable`}>
+                Personal schematic features are unavailable. Your library is still available.
+                <Button variant="subtle" onClick={() => void useSchematicPersonalStore.getState().loadCapabilities(true)}>Retry personal features</Button>
+              </Alert>
           ) : id ? (
             <CollectionDetails
               key={id}
@@ -438,7 +442,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
               }}
             />
           ) : (
-            <BrowseSchematics embedded folderContent={folderContent} />
+            <BrowseSchematics key={systemView} embedded view={systemView} folderContent={folderContent} />
           )}
         </div>
       </main>
@@ -459,59 +463,35 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
       >
         {renderNavigation(true)}
       </Drawer>
-      <Drawer
+      <AddCollectionModal
+        key={creating?.parentId ?? "root"}
         opened={Boolean(creating)}
         onClose={() => {
           if (!useCollectionsStore.getState().isSubmitting) setCreating(null);
         }}
-        position="right"
-        size={360}
-        withCloseButton={false}
-        classNames={{
-          content: "library__drawer",
-          body: "library__create-body",
+        parentId={creating?.parentId}
+        parentName={creating?.parentName}
+        onSuccess={(collection) => {
+          if (!creating) return;
+          setCreating(null);
+          void fetchTree().then((loaded) => {
+            if (loaded && collection && creating.navigateAfterCreate !== false)
+              navigate(collectionPath(collection._id));
+            else if (!loaded)
+              popupMessage(
+                "Collection saved; reload to refresh the library.",
+                "warning",
+              );
+          });
         }}
-      >
-        {creating && (
-          <>
-            <Text className="library__hint" mb="md">
-              Inside {creating.parentName}
-            </Text>
-            <AddCollection
-              parentId={creating.parentId}
-              onCollapse={() => {
-                if (!useCollectionsStore.getState().isSubmitting)
-                  setCreating(null);
-              }}
-              onSuccess={(collection) => {
-                setCreating(null);
-                void fetchTree().then((loaded) => {
-                  if (loaded && collection && creating.navigateAfterCreate !== false)
-                    navigate(collectionPath(collection._id));
-                  else if (!loaded)
-                    popupMessage(
-                      "Collection saved; reload to refresh the library.",
-                      "warning",
-                    );
-                });
-              }}
-            />
-          </>
-        )}
-      </Drawer>
-      <Modal
+      />
+      <AppModal
         opened={Boolean(moving)}
         onClose={() => {
           if (!isMoving) setMoving(null);
         }}
         title="Move collection"
-        centered
-        radius="sm"
-        classNames={{
-          content: "library__modal",
-          header: "library__modal-header",
-          title: "library__modal-title",
-        }}
+        busy={isMoving}
       >
         <Stack gap="md">
           <Text className="library__hint">
@@ -527,36 +507,21 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             disabled={isMoving}
             allowDeselect={false}
             classNames={{
-              input: "ui-input-template library__input",
-              label: "library__section-label",
+              input: "app-modal__field-input",
+              label: "app-modal__field-label",
             }}
           />
-          {moveError && (
-            <Alert color="red" role="alert">
-              {moveError}
-              <Button
-                variant="subtle"
-                className="library__button"
-                mt="xs"
-                disabled={isMoving || isLoading}
-                onClick={() => void reloadMove()}
-              >
-                Reload current location
-              </Button>
-            </Alert>
-          )}
-          <Group justify="flex-end">
+          <Group grow gap="xs">
             <Button
               variant="subtle"
-              className="library__button"
+              className="ui-button-template ui-button-template--surface"
               disabled={isMoving}
               onClick={() => setMoving(null)}
             >
               Cancel
             </Button>
             <Button
-              variant="subtle"
-              className="library__button"
+              className="ui-button-template ui-button-template--accent"
               loading={isMoving}
               disabled={
                 !destination || destination === (moving?.parent_id ?? "root")
@@ -567,7 +532,7 @@ function LibraryWorkspace({ restore }: { restore: boolean }) {
             </Button>
           </Group>
         </Stack>
-      </Modal>
+      </AppModal>
     </section>
   );
 }

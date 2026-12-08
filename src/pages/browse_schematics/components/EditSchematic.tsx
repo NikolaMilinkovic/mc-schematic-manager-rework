@@ -6,14 +6,13 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
-  Drawer,
   Loader,
   Stack,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import customFetch from "../../../lib/custom_fetch";
+import AppModal from "../../../components/appModal/AppModal";
 import { encodeToBlurHash } from "../../../lib/imageUtils";
 import { popupMessage } from "../../../lib/popupMessage";
 import type { Schematic } from "../../../store/schematic_store";
@@ -326,35 +325,18 @@ function EditSchematic({
   }
 
   return (
-    <Drawer
+    <AppModal
       opened={opened}
       onClose={handleClose}
-      position="right"
-      size="clamp(360px, 62vw, 1080px)"
-      radius="sm"
-      title={
-        <div className="edit-schematic__title-wrap">
-          <Title order={3} className="edit-schematic__title">
-            Edit Schematic
-          </Title>
-          <Text size="sm" className="edit-schematic__subtitle">
-            Update metadata, files, and collection assignment.
-          </Text>
-        </div>
-      }
-      classNames={{
-        content: "edit-schematic__content",
-        header: "edit-schematic__header",
-        title: "edit-schematic__title-slot",
-        body: "edit-schematic__body",
-      }}
-      closeButtonProps={{
-        disabled: isSubmitting,
-        className: "edit-schematic__close-button",
-      }}
+      size="xl"
+      title="Edit Schematic"
+      busy={isSubmitting}
     >
       <form className="edit-schematic__form" onSubmit={handleSubmit}>
         <Stack gap="md" className="edit-schematic__fields">
+          <Text size="sm" c="var(--text-secondary)">
+            Update metadata, files, and collection assignment.
+          </Text>
           <TextInput
             label="Name"
             placeholder="Enter a name..."
@@ -364,8 +346,8 @@ function EditSchematic({
             withAsterisk={false}
             radius="sm"
             classNames={{
-              label: "edit-schematic__field-label",
-              input: "edit-schematic__field-input",
+              label: "app-modal__field-label",
+              input: "app-modal__field-input",
             }}
           />
 
@@ -427,7 +409,7 @@ function EditSchematic({
           </Button>
         </Stack>
       </form>
-    </Drawer>
+    </AppModal>
   );
 }
 

@@ -3,8 +3,10 @@ import {
   schematicWriteError,
   type SchematicWriteResponse,
 } from "../../lib/schematicWriteResponse";
-import { useEffect, useState } from "react";
-import { Button, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useEffect, useRef, useState } from "react";
+import { Button, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { useSchematicMetadata } from "./useSchematicMetadata";
+import SchematicMetadataStatus from "./components/SchematicMetadataStatus";
 import customFetch from "../../lib/custom_fetch";
 import { popupMessage } from "../../lib/popupMessage";
 import { encodeToBlurHash } from "../../lib/imageUtils";
@@ -12,7 +14,9 @@ import FileInput from "./components/fileInput/FileInput";
 import ImgInput from "./components/imgInput/ImgInput";
 import TagsInput from "./components/tagsInput/TagsInput";
 import AuthenticatedPageBackground from "../../components/authenticatedPageBackground/AuthenticatedPageBackground";
-import SchematicRendererInline from "../../components/schematicRendererInline/SchematicRendererInline";
+import SchematicRendererInline, {
+  type SchematicRendererInlineHandle,
+} from "../../components/schematicRendererInline/SchematicRendererInline";
 import CollectionsPicker, {
   type Collection,
 } from "./components/collectionsPicker/CollectionsPicker";
@@ -28,14 +32,17 @@ function fileExt(file: File): string {
 
 function UploadSchematic() {
   const [isPageEntering, setIsPageEntering] = useState(true);
-  const [tags, setTags] = useState<string[]>([]);
-  const [schematicName, setSchematicName] = useState("");
   const [selectedCollections, setSelectedCollections] = useState<Collection[]>(
     [],
   );
   const [schematicFile, setSchematicFile] = useState<File | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const previewRef = useRef<SchematicRendererInlineHandle>(null);
+  const {
+    schematicName, setSchematicName, tags, setTags, description, setDescription,
+    onPreviewReady, resetMetadata, cancelGeneration, status, error, retry,
+  } = useSchematicMetadata(schematicFile, previewRef);
   const collectionsList = useCollectionsStore(
     (state) => state.collectionOptions,
   );
@@ -67,15 +74,20 @@ function UploadSchematic() {
   }, [fetchCollectionOptions]);
 
   function resetForm() {
-    setTags([]);
-    setSchematicName("");
+    resetMetadata();
     setSchematicFile(null);
     setImageFile(null);
     setSelectedCollections([]);
   }
 
+  function changeSchematicFile(file: File | null) {
+    cancelGeneration();
+    setSchematicFile(file);
+  }
+
   async function submitSchematic(event: React.FormEvent) {
     event.preventDefault();
+    if (isSubmitting) return;
 
     if (!schematicName.trim()) {
       popupMessage("Please enter a schematic name to continue.", "error");
@@ -85,23 +97,35 @@ function UploadSchematic() {
       popupMessage("Please select a schematic file to continue.", "error");
       return;
     }
-    if (!imageFile) {
-      popupMessage("Please select a preview image to continue.", "error");
-      return;
-    }
     if (tags.length < 1) {
       popupMessage("Please add at least one tag to continue.", "error");
       return;
     }
 
+    cancelGeneration();
     setIsSubmitting(true);
     popupMessage("Schematic is being processed...", "info");
 
     try {
-      const formData = new FormData();
-
       // Preserve original pixels; canvas export can be altered by browser privacy protection.
-      const uploadImage = imageFile;
+      let uploadImage = imageFile;
+      if (!uploadImage) {
+        try {
+          if (!previewRef.current) {
+            throw new Error(
+              "The 3D preview is unavailable. Please upload a preview image.",
+            );
+          }
+          uploadImage = await previewRef.current.captureImage();
+        } catch (error) {
+          popupMessage(
+            error instanceof Error ? error.message : "Could not capture the 3D preview.",
+            "error",
+          );
+          return;
+        }
+      }
+      const formData = new FormData();
 
       const toBase64 = (blob: Blob): Promise<string> =>
         new Promise((resolve, reject) => {
@@ -122,6 +146,7 @@ function UploadSchematic() {
       formData.append("schematicFile", schematicFile);
       formData.append("tag_ids", JSON.stringify(tags));
       formData.append("schematicName", schematicName);
+      formData.append("description", description);
       formData.append("collectionsList", JSON.stringify(selectedCollections));
 
       const response = await customFetch<SchematicWriteResponse>(
@@ -152,7 +177,7 @@ function UploadSchematic() {
     if (!file) return;
     const ext = fileExt(file);
     if (IMG_TYPES.has(ext)) setImageFile(file);
-    if (SCHEM_TYPES.has(ext)) setSchematicFile(file);
+    if (SCHEM_TYPES.has(ext)) changeSchematicFile(file);
   }
 
   function handleDrop(event: React.DragEvent) {
@@ -201,7 +226,7 @@ function UploadSchematic() {
             <div className="upload-schematic__file">
               <FileInput
                 file={schematicFile}
-                onChange={setSchematicFile}
+                onChange={changeSchematicFile}
                 label="Schematic file"
                 placeholder="Choose a file, or drop it here"
               />
@@ -224,12 +249,33 @@ function UploadSchematic() {
                   }}
                 />
 
-                <TagsInput tags={tags} setTags={setTags} />
+                <Textarea
+                  label="Description"
+                  placeholder="Describe the schematic..."
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  maxLength={5000}
+                  autosize
+                  minRows={2}
+                  maxRows={5}
+                  classNames={{
+                    label: "upload-schematic__field-label",
+                    input: "upload-schematic__field-input",
+                  }}
+                />
 
+                <TagsInput tags={tags} setTags={setTags} />
                 <CollectionsPicker
                   label="Collections"
                   collectionsData={collectionsList}
                   updateSchematicCollections={setSelectedCollections}
+                />
+                <SchematicMetadataStatus
+                  status={status}
+                  error={error}
+                  onRetry={retry}
+                  disabled={isSubmitting}
+                  needsTags={tags.length === 0}
                 />
               </Stack>
 
@@ -239,6 +285,8 @@ function UploadSchematic() {
                 data-has-file={Boolean(schematicFile)}
               >
                 <SchematicRendererInline
+                  ref={previewRef}
+                  onReady={onPreviewReady}
                   className="upload-schematic__preview"
                   schematicFile={schematicFile}
                   schematicName={displaySchematicName}
@@ -246,8 +294,14 @@ function UploadSchematic() {
                 <ImgInput
                   file={imageFile}
                   onChange={setImageFile}
-                  placeholder="Choose a preview image"
+                  label="Preview image (optional)"
+                  placeholder="Upload an image to override the 3D preview"
+                  clearLabel="Use 3D preview instead"
                 />
+                <Text size="sm" c="dimmed">
+                  Position the 3D preview before saving. Its current view is used
+                  unless you upload an image.
+                </Text>
               </Stack>
             </div>
           </div>

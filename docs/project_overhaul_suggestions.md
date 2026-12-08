@@ -10,136 +10,145 @@ Build upon the existing frontend and backend functionality. Inspect the current 
 
 Implement the tag data model, management page, and existing data-entry integrations first. The reviewed [tag implementation plan](../../mc-schematic-manager-server/docs/plans/studio-tags.md) defines this first implementation phase; its [adversarial review](../../mc-schematic-manager-server/docs/plans/studio-tags-adversarial-review.md) records the required safeguards and verification.
 
-## Implementation status and next session
+## Implementation status — 2026-12-08
 
-Updated: 2026-12-03. **Phases 1 and 2 are complete in the local workspace.** The remaining sections retain the full overhaul requirements; they are not all implemented. Remote hosting has not been deployed.
+Audited against the current frontend and sibling backend workspace, including uncommitted changes. **Implemented means present locally; deployment and live OpenAI output quality were not verified in this audit.** Phases 1–2 are complete; Phase 3 is partial; Phase 4 is pending; Phase 5 is substantially implemented for single-file uploads.
 
-Completed in both repositories:
+| Area | Implemented locally | Still required |
+| --- | --- | --- |
+| Library structure (1.1–1.6) | Unified Library, nested collections, persistent desktop/mobile sidebar, breadcrumbs, collection history, account/studio-scoped last location. | No remaining foundation work identified. |
+| Cards and menus (2.1–2.2) | Thumbnail-first cards, click-to-copy, isolated 3D preview, card right-click/keyboard menu plus a touch-visible ⋯ button beside the bottom-right 3D preview, with edit/download/delete/membership actions and confirmations. Capability-gated visible favorite stars on cards/rows. Rows retain their existing direct action buttons. | Personal-feature activation and rollout acceptance. Row menus are intentionally omitted per the 2026-12-07 direction; existing row buttons already expose actions. |
+| Everyday actions (3.1–3.5) | One-click FAWE copy in cards/rows with success feedback; schematic transfers to sidebar collections; collection navigation history. | Global library file drops; shareable asset routes and asset history. Collection drops move by default; Alt/Option-drop or explicit Add preserves source membership. |
+| Single-file upload (4.1–4.8) | File-first page/modal; automatic framing; current-view thumbnail captured at save unless a custom image is supplied; three automatic AI views; editable generated name/description/managed tags; retry/manual fallback. | End-to-end quality assessment with live provider remains unverified here. Description editing after save is absent from the schematic edit form. |
+| Batch upload (4.9) | Existing single-file upload paths reused. | Multi-file selection/drop, per-file review, sequential submission and partial-success handling. |
+| Managed tags (5.1–5.6) | Studio vocabulary, starter tags, owner management, stable IDs, migrated assignments, AI restricted to existing studio tags. | Frequently used tag suggestions (5.4). |
+| Smart collections (6.1–6.2) | Nested regular collections and stored descriptions provide foundations. | Default tag-rule folders; AI-assisted subcollection organization remains deferred. |
+| Personal productivity (7.1–7.3) | Backend storage/readiness, guarded mutations/cleanup, scoped ranked queries, bounded metadata refresh and page enrichment; frontend personal routes/sidebar, visible favorite stars, shared session-scoped state and nonblocking successful-copy acknowledgment (through 2026-12-08). Local API enabled after DB/index readiness checks (2026-12-08). | Production rollout and authenticated browser acceptance. |
+| Technical metadata (8.1–8.2) | Original filename and content hash exist; renderer reads schematic data for preview. | Extract/store/show dimensions, file size, format and Minecraft data version; update when replacing files. AI text generation does not implement these requirements. |
 
-- Studio-owned Tag model, stable ID references, scoped CRUD API, and owner-managed `/settings/tags` page. Members can view/select tags; only owners manage the vocabulary.
-- Predefined ID-based selection in all existing schematic/collection upload and edit forms, plus current-name search, filters, and label resolution. New studios receive 28 starter tags.
-- Configured database migrated: 70 tags linked to 31 schematics and 10 collections. The fresh backup, isolated rehearsal, and live verification preserved all 50 original records, including files, metadata, and memberships.
-- Used-tag deletion blocked, including concurrent assignment/deletion. Tag deletion reuses the same `ActionConfirmModal` as schematic items, with inline failure feedback and a loading state.
-- Tags page matches Browse Schematics row surfaces, shared button/input styles, and rename/delete icons. Only the tag list scrolls; heading, creation form, and search stay fixed, including on mobile.
+### Implemented follow-ups
 
-Sections **5.1, 5.2, 5.3, and 5.6 are complete**. Frequently used tag suggestions (5.4), AI tag integration (5.5), smart collections, and Phases 3–5 remain pending.
+- Sidebar collection menus, targeted edit/upload/manage/create actions, Expand all / Collapse all / Reveal current collection, alphabetical/manual sibling ordering and folder reparenting. See the [implemented sidebar plan](plans/library-sidebar-actions-and-ordering.md) and [review](plans/library-sidebar-actions-and-ordering-adversarial-review.md).
+- Direct single-item and selected-batch schematic transfers, explicit Add, Alt/Option-add, selection toolbar and 400ms hold selection. Default collection-to-collection drag moves only the source membership; other memberships and underlying files remain intact. This later [sidebar plan](plans/library-sidebar-actions-and-ordering.md) supersedes the original add-only drag behavior in 3.3.
+- Shared modal/close controls, consistent typography/buttons/surfaces, upload page/modal layout and active-filter clearing. Read [STYLE_REFERENCE.md](STYLE_REFERENCE.md) before UI changes.
+- Texture-atlas seam and canvas-readback/cache repairs; original image bytes preserved with a neutral BlurHash fallback. Existing corrupt stored images still require their original image to be reselected.
+- Optional persisted descriptions and upload-page/modal description entry; AI fills only empty fields and preserves manual input, including edits made during generation. Existing schematic edit form still lacks a description field.
 
-Latest verification: frontend production build, scoped ESLint, and all 6 tag-store tests passed. Mocked browser checks passed for owner CRUD, member read-only access, draft retention, tag selection, and shared schematic/tag deletion confirmations, including cancellation, loading locks, and used-tag rejection. Earlier scrolling checks covered desktop, short windows, and mobile touch.
+### Evidence and verification
 
-Phase 2 completed:
+Primary implementation references:
 
-- Unified `/library` workspace and `/library/collections/:id` routes; old collection links redirect. Root retains access to every schematic; collection views show direct children and direct schematic assignments.
-- Optional collection parents, versioned moves, complete scoped tree API, cycle/depth validation, and transactional create/move/delete serialization. Parent deletion is blocked while children exist; schematic membership remains many-to-many.
-- Persistent collapsible folder sidebar with collection name/tag search, mobile folder drawer, breadcrumbs, parent navigation, native back/forward history, and validated last-location restoration scoped by actor/studio.
-- Existing Browse Schematics colors, surfaces, rows/cards, buttons, filters, forms, preview/upload/edit flows, and shared confirmation reused. Controls remain fixed while content scrolls; phone row actions wrap within the row.
-- Refresh failures preserve drafts/preferences; concurrent route/read/account transitions cannot replace a newer location or leak an older account's cached assets.
+- Library/navigation/organization: [Library.tsx](../src/pages/library/Library.tsx), [LibrarySidebar.tsx](../src/pages/library/LibrarySidebar.tsx), [SchematicDragProvider.tsx](../src/pages/library/SchematicDragProvider.tsx), [library_store.ts](../src/store/library_store.ts).
+- Cards, menus and copy feedback: [SchematicCard.tsx](../src/pages/browse_schematics/components/SchematicCard.tsx), [SchematicRow.tsx](../src/pages/browse_schematics/components/SchematicRow.tsx), [copy/download helpers](../src/pages/browse_schematics/components/methods/schematic-card-methods.ts).
+- Upload and AI: [UploadSchematic.tsx](../src/pages/upload_schematics/UploadSchematic.tsx), [CreateSchematicModal.tsx](../src/pages/collections/components/collection_details/CreateSchematicModal.tsx), [useSchematicMetadata.ts](../src/pages/upload_schematics/useSchematicMetadata.ts), [camera captures](../src/components/schematicRendererInline/capture-preview-views.ts), [scoped metadata endpoint](../../mc-schematic-manager-server/controllers/schematics/methods/generateMetadata.js), [backend generation/validation](../../mc-schematic-manager-server/utils/schematicMetadata.js).
+- Remaining gaps checked against [frontend routes](../src/App.tsx), [schematic model](../../mc-schematic-manager-server/models/schematic.js), upload inputs and the schematic edit form. The `/edit-schematic/:id` route is a placeholder, not a shareable asset viewer.
 
-Phase 2 verification: 77 backend checks, 50 frontend tests, production build, mocked desktop/mobile browser suite, and scoped lint/baseline comparison passed with no new lint violations. Four pre-existing hook lint errors remain in reused pages. Read-only configured DB audit/transaction probe and authenticated GET smoke checks passed for all 3 studios and 10 existing root collections. Real local UI navigation also passed in a browser restricted to reads. No hierarchy migration or live asset/collection data writes were needed. Updated local frontend and API are running.
+**Checks rerun for this audit:** frontend `npm run test:metadata` passed all 5 draft-preservation tests; backend `npm run test:metadata` passed all 15 generation/validation/handler tests with mocked provider calls. `git diff --check` passed. Browser suites, production build, deployment and live-provider calls were not rerun during the initial documentation-only audit. The subsequent card-menu implementation is verified separately below.
 
-See the [Phase 2 plan](../../mc-schematic-manager-server/docs/plans/library-structure.md), [implementation review](../../mc-schematic-manager-server/docs/plans/library-structure-adversarial-review.md), and [runbook](../../mc-schematic-manager-server/docs/collection-hierarchy.md). Read [STYLE_REFERENCE.md](STYLE_REFERENCE.md) before further overhaul UI changes; keep the existing styling direction.
+**Card-menu follow-up checks (2026-12-07):** production build, focused ESLint and 14 selection unit tests passed. `node tests/schematic-context-menu-browser.cjs` passed mocked desktop/mobile checks for matching bottom-right placement/style, keyboard/focus, correct target, confirmations, permission changes and no accidental copy; it also checks that rows have no extra menu. The existing `npm run test:selection:browser` regression suite passed after the final card-only change, covering copy cancellation, selection, dragging, confirmations and mouse/touch hold behavior. Input-capability visibility follow-up: build and updated browser suite passed. Mouse/hybrid CSS media branches were simulated because headless Chromium reports no physical pointer; touch used native browser emulation at narrow and wide widths.
 
-Post-Phase-2 follow-up completed:
+**Personal-view follow-up checks (2026-12-08):** 16 personal unit tests and 36 mocked desktop/mobile browser checks passed, plus existing Library/collection-summary/selection/tag/membership unit suites and Library/selection browser regressions. Production build and focused ESLint passed; two existing `BrowseSchematics.tsx` effect lint errors remain. Checks cover desired-state writes, revision/generation races, session isolation, unsupported APIs, view restoration, focus, selection/drag/dialog locks and unknown-outcome reconciliation. Clipboard recording, full refresh coordination and live rollout acceptance remain pending; see the [implementation plan](plans/favorites-and-frequently-used.md).
 
-- 2026-12-04: standardized built-in/custom modal and sidebar close controls through one borderless recipe and X icon; retained focus/disabled behavior. Removed Add Collection's drag/drop hint while keeping its handlers. Moved list-row 3D preview into the right-hand actions; card view retains its overlay. Keyboard activation is isolated from row-level Get, with a browser regression check.
+**Successful-copy follow-up checks (2026-12-08):** 28 new recording unit tests, the existing 16 personal unit tests, 22 new mocked recording browser checks, 36 existing personal browser checks and selection browser regressions passed. Production build and changed-module ESLint passed. Copy completion now dispatches bounded background acknowledgment with captured credentials; route/selection cancellation after clipboard completion does not lose recording. Failed/empty/canceled pre-copy actions never record, missing receipts keep copy usable, retries do not hold busy state, and recording cannot redirect/clear auth or rerank the current page. Reload drops pending in-memory retries. Remaining refresh coordination and production rollout acceptance are still pending; gate remains off.
 
-- Corrected dark texture-atlas seams in both 3D preview paths with texel-center sampling; cached UV data and schematic files are preserved. Generated floor regression and read-only Sand Stone Palette comparison verified the fix. Removed the redundant collection editor/sidebar back arrow while retaining toolbar navigation; empty-collection surfaces now match the Library sidebar (surface at 65% opacity).
+**Refresh coordination follow-up (2026-12-08):** all six code steps are implemented locally. Focus refresh coalesces, Frequently Used reconciles visible IDs without reranking, edits avoid tree reads, and deleted/unavailable assets leave personal caches and selection targets. Verified 21 personal/coordinator and 28 recording unit tests, Library/summary/selection unit regressions, refresh browser checks, 36 personal and 22 recording browser checks, selection browser regressions, production build and focused lint. Backend bounded-ID query checks passed; 12 DB integration cases skipped without an isolated test DB. Activation and real cache/CORS/clipboard acceptance remain outstanding; the gate stays off.
 
-- Upload New Schematic modal field consistency pass: Name/File/Image share the same input surface and muted placeholders, labels match the upload page, Collections label simplified, instructional drag/drop text removed, and idle preview text muted. Drag/drop/paste and submission behavior remain. Desktop/mobile modal checks and preview/image upload regressions passed; existing inline-preview lint debt remains unchanged.
+Earlier recorded verification remains historical: Phase 2 build/unit/browser checks, isolated backend hierarchy/membership/tag checks, sidebar ordering/drag browser checks, and preview/image regressions. Their original counts are not current-suite totals. Existing global lint debt remains separate.
 
-- Project typography unified using the existing configured families: locally hosted Inter Tight for body/controls and Sora for headings. Shared reset-safe native inheritance and a scoped Toastify override remove Times New Roman/mixed fallback rendering. Font assets, licenses, and preload links are included; the upload-only workaround was removed. The style reference records the shared roles and browser coverage. This is typography consistency work, not a new palette or unrelated UI redesign.
+The earlier configured-DB audits recorded 70 migrated tags, 31 schematics and 10 collections; the description backfill recorded zero missing/invalid descriptions across 31 schematics. Those audits were not rerun for this documentation update. Do not rerun migrations without a concrete need. See the [tag runbook](../../mc-schematic-manager-server/docs/studio-tags.md), [hierarchy runbook](../../mc-schematic-manager-server/docs/collection-hierarchy.md), and [description runbook](../../mc-schematic-manager-server/docs/schematic-descriptions.md). Other databases require their own audited cutover. Update every API writer before remote hierarchy/ordering rollout.
 
-- Upload-page visual first pass implemented for consultation: file-first picker, consistent scoped typography/placeholders, quieter panel, compact empty preview, metadata/preview columns, and a fixed submission footer with a scrolling body. Mobile stacks the columns. Desktop/mobile layout and mocked preview/original-image upload checks passed; existing hook lint debt is unchanged. This visual pass does not complete the deferred Phase 5 upload automation work.
+### Remaining implementation checklist
 
-- Current accent candidate restores green content/outline while sharing the exact same neutral background as secondary actions: elevated surface at 55% opacity, 65% on hover. No separate darker/green-tinted fill. Active Filters shares the accent recipe; its X shares the secondary surface and stronger neutral hover border. Empty child-collection strips are omitted. This supersedes the earlier tint and neutral-only primary experiments; the user is still reviewing the accent direction.
+Current stopping point (2026-12-08): Favorites/Frequently Used steps 1–6 implemented locally, including backend services, frontend routes/sidebar/stars, copy acknowledgment and reason-specific refresh coordination. Local activation completed after verified DB/index preparation and API restart. Production deployment and authenticated browser acceptance remain. Direct asset links remain separate work.
 
-- Latest revision: primary save/upload actions now share the liked neutral Details/Upload/Manage surface, including modal/sidebar actions. Removed green hover fills from secondary/card action recipes. Breadcrumb/collection back arrows use the same light icon and neutral surface/border. Active Filters/pagination keep selection outlines. This supersedes the outlined green primary-action experiment below; see the style reference.
-
-- Latest button identity supersedes earlier green-fill treatments: primary accents use white content, green borders, and transparent backgrounds, matching the active Browse view toggle. Shared Mantine Button defaults apply the schematic-card treatment to secondary actions; existing sidebar/item controls and destructive styles are preserved. Pagination numbers remain white. Manage's header matches Upload. Studio Tags search shares the creation panel underneath the form, and delete hover no longer highlights the row. See the current style reference.
-
-- Filters now has an adjacent clear X only when active, including immediate clearing of search drafts before debounce. Child-collection tiles omit the section title/chevrons and use compact vertical spacing.
-- Save/upload actions, selected pagination numbers, and back-to-top use green borders/text with translucent accent backgrounds. The shared primary-action class covers collection details, collection schematic upload/manage, standalone upload, and schematic edit; see the updated style reference.
-
-- Removed the embedded Library's redundant Browse Schematics heading and Refresh collections button; automatic refresh and failure retry remain.
-- Active schematic filters use the existing green accent for border/text and a translucent background with the shared button transition. No extra status text or looping animation.
-- Added the optional schematic `description` field, validated upload/edit support, frontend types, and an explicit additive backfill. Initial configured DB backfill: 31 records, verified files/other fields and collections unchanged. See the [description runbook](../../mc-schematic-manager-server/docs/schematic-descriptions.md). AI generation and organization into subcollections remain deferred (4.5 and 6.2).
-- Repaired preview handling of blank/altered canvas texture data in saved and upload previews. Invalid derived atlas caches rebuild from retained packs; unreliable canvas extraction disables derived-pixel caching instead of producing an empty scene or false texture error. Healthy caches are reused. The exact user browser trigger remains unconfirmed; the user confirmed solid blocks now appear.
-- Schematic image upload/edit preserves original file bytes, avoiding corrupted canvas exports. BlurHash has a neutral fallback when pixel extraction is unreliable. The user confirmed image upload works; already-stored corrupt images need the original reselected.
-
-Follow-up verification includes 83 backend checks, 57 frontend tests, production build, the existing desktop/mobile Library browser suite (including active-filter colors), and a new mocked preview/image browser regression suite. Real Hollow Village Hall rendered in both preview paths after intentionally corrupting cached pixels and after simulating blocked reads. The configured DB's final description audit reports 31 total, zero missing, zero invalid. Existing lint debt remains separate; no dependency upgrade or renderer patch change was needed for this repair.
-
-**Next session: Phase 3 — Browsing and everyday usability.** Plan/review the remaining checklist before implementation. Do not rerun the tag migration or reopen completed foundations without a concrete issue. Future remote deployments must update all API writers before enabling nesting; old writers do not protect child collections.
-
-The configured DB is already finalized for tags. Other deployment databases need their own audited cutover; use the [tag runbook](../../mc-schematic-manager-server/docs/studio-tags.md). Both repositories contain uncommitted work, including changes from before this overhaul; preserve it. Existing global lint debt remains separate from this work.
+- [x] Add capability-gated favorite stars on cards/rows (2.1); card menu access is complete (2.2).
+- [ ] Shareable schematic routes and asset back/forward navigation (3.4–3.5).
+- [ ] Complete production rollout acceptance for personal views (7.1–7.3); all six code steps and local activation are complete.
+- [ ] Frequently used tag suggestions (5.4).
+- [ ] Default smart collections with explicit tag rules (6.1).
+- [ ] Library-wide file drops, without implicit current-collection assignment (3.2).
+- [ ] Multi-file upload/review, sequential processing and partial-success behavior (4.9).
+- [ ] Stored/displayed dimensions and technical file metadata (8.1–8.2).
+- [ ] Description editing for existing schematics, completing the manual-correction lifecycle (4.5).
+- [ ] Separately plan AI-assisted subcollection organization (6.2, deferred).
 
 ## 1. Application structure and navigation
 
-### 1.1 Unified Asset Library
+### 1.1 Unified Asset Library — Complete
 
 Combine the existing Schematics and Collections pages into a unified library workspace. Users should be able to browse schematics and navigate collections without switching between separate application sections.
 
-### 1.2 Collections-first navigation
+### 1.2 Collections-first navigation — Complete
 
 Make collections the primary method of organizing and exploring assets. The interface should prioritize browsing collections and their contents while preserving access to the general schematic library.
 
-### 1.3 Persistent folder sidebar
+### 1.3 Persistent folder sidebar — Complete
 
 Introduce a persistent sidebar displaying collections in a folder-like structure. Users should be able to switch between collections directly from the library workspace.
 
-### 1.4 Nested collections
+### 1.4 Nested collections — Complete
 
 Allow collections to contain subcollections, creating a folder hierarchy similar to a traditional file explorer. Preserve the ability for a single schematic to belong to multiple collections without duplicating its file.
 
-### 1.5 Breadcrumb navigation
+### 1.5 Breadcrumb navigation — Complete
 
 Display the current collection hierarchy above the asset browser. Allow users to navigate directly to parent collections through the breadcrumbs.
 
-### 1.6 Remember last opened collection
+### 1.6 Remember last opened collection — Complete
 
 Remember the collection the user last visited and restore it when they return to the application. Handle deleted or inaccessible collections gracefully.
 
 ## 2. Asset browsing and interface
 
-### 2.1 Redesign schematic cards
+### 2.1 Redesign schematic cards — Partial
+
+**Status detail:** card layout and retrieval action redesigned; visible favorite stars are implemented locally behind capability support. Personal-feature refresh/recording acceptance and rollout remain pending.
 
 Redesign schematic cards to prioritize thumbnails, asset names and essential actions. Reduce unnecessary buttons and visual clutter, allowing users to browse assets more comfortably.
 
 Keep schematic retrieval and favoriting easily accessible.
 
-### 2.2 Right-click context menus
+### 2.2 Right-click context menus — Complete (cards)
+
+**Status detail:** cards support right-click, keyboard, and a touch-visible ⋯ button immediately left of the bottom-right 3D preview button. Both buttons share the same appearance. Menu opening leaves items unhighlighted until hover or explicit arrow-key navigation. Hide ⋯ for hover-capable fine pointers; retain it whenever a coarse pointer is available, including touch-capable PCs. Visibility follows input capabilities rather than screen width or OS. Per the 2026-12-07 direction, rows keep their existing direct action buttons and have no extra menu.
 
 Introduce context menus for schematic actions such as editing, downloading, deleting and managing collection membership.
 
-Provide a visible menu button as an alternative to right-clicking. Preserve existing functionality and deletion confirmations.
+Provide a visible menu button on cards as an alternative to right-clicking. Keep existing direct buttons on rows instead of adding a second action menu. Preserve existing functionality and deletion confirmations.
 
 ## 3. Everyday interactions and efficiency
 
-### 3.1 One-click FAWE command copying
+### 3.1 One-click FAWE command copying — Complete
 
 Keep copying the schematic's FAWE load command as an immediately accessible primary action. Provide clear confirmation when the command has been successfully copied.
 
 Retrieving a schematic should require as little interaction as possible.
 
-### 3.2 Global drag-and-drop upload
+### 3.2 Global drag-and-drop upload — Pending
 
 Allow users to drop schematic files directly into the library workspace to initiate uploading, without first navigating to the upload page or opening the upload modal.
 
-### 3.3 Drag assets into collections
+### 3.3 Drag assets into collections — Implemented with revised transfer behavior
 
-Allow users to drag existing schematic cards onto collections in the folder sidebar to add them to those collections.
+**Current behavior:** root Library drops add membership. Drops from a collection move its source membership; Alt/Option-drop and explicit Add to collection preserve it. Other memberships/files are preserved. This follows the later approved sidebar plan linked above.
 
-Adding an asset to another collection should not remove its existing memberships or duplicate the underlying file.
+Allow users to drag existing schematic cards or rows onto collections in the folder sidebar.
 
-### 3.4 Direct asset links
+The original add-only requirement was superseded by the sidebar transfer plan: Library drops add; collection drops move the source membership; Alt/Option-drop and explicit Add retain it. Preserve all unrelated memberships and never duplicate the underlying file.
+
+### 3.4 Direct asset links — Pending
 
 Give individual schematics shareable URLs. Coworkers should be able to open a shared link and directly access the corresponding schematic, subject to existing studio access restrictions.
 
-### 3.5 Back and forward navigation
+### 3.5 Back and forward navigation — Partial
+
+**Status detail:** collection route history works. Asset-opening routes/history remain pending.
 
 Support browser back and forward navigation when moving between collections and opening assets. Navigation should behave naturally, similarly to a file explorer.
 
 ## 4. Upload workflow and automation
 
-### 4.1 Redesigned upload workflow
+### 4.1 Redesigned upload workflow — Complete for single files
 
 Simplify the upload process around the following workflow:
 
@@ -147,21 +156,25 @@ Simplify the upload process around the following workflow:
 
 Minimize required manual interaction while keeping generated information editable.
 
-### 4.2 Automatic thumbnail generation
+### 4.2 Automatic thumbnail generation — Complete — captured at save
+
+**Status detail:** preview frames automatically on load. Saving captures the current rendered view when no custom image is supplied; no separate image is required on successful capture.
 
 Use the existing 3D schematic renderer to automatically generate a thumbnail when a schematic is selected for upload.
 
 Automatically position and frame the camera so that the schematic is clearly visible. A separate manually provided image should no longer be necessary when automatic rendering succeeds.
 
-### 4.3 Custom camera thumbnail capture
+### 4.3 Custom camera thumbnail capture — Complete — current view at save
+
+**Status detail:** users adjust orbit/zoom before saving; save captures that view. There is no separate capture-button workflow.
 
 Allow users to rotate, reposition and zoom the existing 3D preview and capture the current camera view as the schematic's thumbnail.
 
-### 4.4 Optional custom thumbnail upload
+### 4.4 Optional custom thumbnail upload — Complete
 
 Preserve the ability to upload a custom screenshot or image instead of using the automatically generated thumbnail.
 
-### 4.5 AI name and description generation
+### 4.5 AI name and description generation — Partial — generation complete; existing-asset description editing pending
 
 Use AI to analyze the schematic's rendered appearance and suggest an appropriate, descriptive name.
 
@@ -169,15 +182,17 @@ Automatically populate the name field while allowing the user to modify it befor
 
 Also generate a concise plain-text description of the schematic's visible contents and purpose. Persist it as `Schematic.description`, alongside the name and managed tags, and allow manual correction. The description is optional; AI availability must not be required to save or use a schematic.
 
-**Current metadata foundation:** optional plain-text `description` with an empty-string default and a 5,000-character limit. Upload/edit APIs accept it; older clients that omit it preserve saved text. Existing schematics receive only an empty field where it is missing, without changing files, IDs, tags, memberships, timestamps, or edit versions. AI generation and new description-entry UI remain part of the later upload workflow; no automatic organization is implemented now.
+**Current implementation:** optional plain-text `description` has an empty-string default and a 5,000-character storage limit. Upload/edit APIs accept it; older clients that omit it preserve saved text. Upload page/modal provide editable name, description and tags, populated automatically after preview readiness. Generated descriptions are capped at 200 characters; suggestions fill empty fields only. The existing schematic edit form has no description input yet. No automatic organization is implemented.
 
-### 4.6 AI tag suggestions
+### 4.6 AI tag suggestions — Complete
 
 Use AI to identify appropriate tags based on the schematic's appearance.
 
 Provide the AI with the studio's predefined tags and allow it to select relevant tags from that vocabulary.
 
-### 4.7 Automatic multi-angle AI captures
+### 4.7 Automatic multi-angle AI captures — Complete
+
+**Status detail:** three framed JPEG views use a cloned camera; visible frame is restored and user-selected thumbnail remains separate.
 
 Automatically capture several different camera angles of the schematic and provide them to the AI for analysis.
 
@@ -185,7 +200,7 @@ These captures should happen without requiring the user to manually rotate the s
 
 Reuse the existing OpenAI backend integration where appropriate.
 
-### 4.8 Manual overrides and AI fallback
+### 4.8 Manual overrides and AI fallback — Complete for single files
 
 All automatically populated fields must remain editable.
 
@@ -193,7 +208,7 @@ If AI analysis fails, users must still be able to manually enter a name and opti
 
 AI availability must not become a requirement for uploading.
 
-### 4.9 Batch uploads
+### 4.9 Batch uploads — Pending
 
 Allow users to select or drop multiple schematic files in a single upload operation.
 
@@ -249,7 +264,9 @@ Make frequently used studio tags readily accessible during schematic uploads and
 
 Reduce the amount of manual searching required when assigning common tags.
 
-### 5.5 Restrict AI to existing tags — Pending AI integration
+### 5.5 Restrict AI to existing tags — Complete
+
+**Status detail:** server resolves exact allowed tag labels to studio IDs, filters invalid suggestions and revalidates IDs before responding. AI never creates tags.
 
 AI-generated tag suggestions must only reference valid tags from the studio's predefined vocabulary.
 
@@ -265,7 +282,7 @@ Update every active upload/edit path, tag filter, search query, and label respon
 
 ## 6. Smart collections
 
-### 6.1 Default smart collections
+### 6.1 Default smart collections — Pending
 
 Introduce built-in collections that automatically display assets matching predefined tag rules.
 
@@ -289,21 +306,23 @@ Users should not need to maintain these collections manually.
 
 Later, use each schematic's name, managed tags, and stored description to organize assets already inside a selected collection. For example, a map collection could gain Vegetation, Decorations, and Buildings subcollections with the relevant schematics assigned to them.
 
-Automatic child-collection creation and assignment are future work. This update only establishes the description field; do not implement the organizer now. Reuse existing schematic IDs/files and preserve memberships outside the selected collection. Decide the detailed grouping and assignment workflow when that feature is planned.
+Automatic child-collection creation and assignment are future work. Description storage and upload-time AI metadata are now implemented; the organizer remains deferred. Reuse existing schematic IDs/files and preserve memberships outside the selected collection. Decide the detailed grouping and assignment workflow when that feature is planned.
 
 ## 7. Personal productivity
 
-### 7.1 Favorites
+Implementation started 2026-12-07: [Favorites and Frequently Used implementation plan](plans/favorites-and-frequently-used.md). Steps 1–6 now include backend storage/readiness, guarded writes/cleanup, ranked personal queries, bounded metadata refresh, page enrichment, frontend routes/sidebar/stars with shared session-scoped state and best-effort acknowledgment after successful clipboard writes. Enabled/ready backends advertise versioned capabilities; the deployment gate remains off. Reason-specific refresh/selection coordination is implemented; activation and production acceptance remain. The [adversarial review](plans/favorites-and-frequently-used-adversarial-review.md) records planning resolutions, not completed feature acceptance. Confirmed: personal sidebar views, lifetime copy ranking with latest recorded-copy tie-break, and visible favorite stars on cards/rows.
+
+### 7.1 Favorites — Implemented locally; activation/rollout pending
 
 Allow individual users to mark and unmark schematics as favorites.
 
 Favorites should be personal to each account and should not modify the schematic's shared collection memberships.
 
-### 7.2 Favorites system folder
+### 7.2 Favorites system folder — Implemented locally; activation/rollout pending
 
 Provide a dedicated Favorites entry in the library sidebar, displaying all schematics favorited by the current user.
 
-### 7.3 Frequently used schematics
+### 7.3 Frequently used schematics — Implemented locally; activation/rollout pending
 
 Track how frequently each user successfully retrieves a schematic through the FAWE command-copying action.
 
@@ -313,13 +332,13 @@ This represents retrieval frequency, not confirmed placement inside Minecraft. D
 
 ## 8. Automatic schematic metadata
 
-### 8.1 Basic schematic dimensions
+### 8.1 Basic schematic dimensions — Pending
 
 Automatically extract and store the schematic's width, height and depth in blocks.
 
 Display this information where appropriate when inspecting or editing an asset. Update it whenever the underlying schematic file is replaced.
 
-### 8.2 File information
+### 8.2 File information — Pending
 
 Automatically extract and display basic technical file information, including:
 
@@ -404,38 +423,43 @@ Basic validation, existing access restrictions and compatibility with existing d
 - [x] Navigation history
 - [x] Remember last opened collection
 
-### Phase 3 — Browsing and everyday usability — Next
+### Phase 3 — Browsing and everyday usability — Partial
 
-- [ ] Redesigned schematic cards
-- [ ] Context menus
-- [ ] One-click command copying improvements
-- [ ] Direct asset links
-- [ ] Drag-and-drop collection organization
+- [x] Redesigned schematic cards — visual/copy redesign and capability-gated favorites access implemented locally
+- [x] Card context menus — right-click, keyboard and touch-visible ⋯ beside 3D preview; rows retain direct buttons
+- [x] One-click command copying improvements
+- [ ] Direct asset links and asset navigation history
+- [x] Drag-and-drop collection organization — default move; Alt/Option or explicit Add preserves source
 - [ ] Favorites and frequently used assets
 
-### Phase 4 — Organization conveniences
+### Phase 4 — Organization conveniences — Pending
 
 - [ ] Frequently used tag suggestions
 - [ ] Default smart collections
 
-### Phase 5 — Automated uploads
+### Phase 5 — Automated uploads — Partial (single-file automation implemented)
 
-- [ ] Simplified upload workflow
+- [x] Simplified upload workflow
 - [ ] Global drag-and-drop uploads
-- [ ] Automatic thumbnail generation
-- [ ] Custom camera capture
-- [ ] Multi-angle AI captures
-- [ ] AI-generated names, descriptions, and tag suggestions
-- [ ] Manual overrides and fallback behavior
+- [x] Automatic thumbnail generation
+- [x] Custom camera capture
+- [x] Multi-angle AI captures
+- [x] AI-generated names, descriptions, and tag suggestions in upload page/modal
+- [x] AI suggestions restricted to existing studio tags
+- [x] Optional custom thumbnail upload
+- [ ] Description editing for existing schematics
+- [x] Manual overrides and fallback behavior
 - [ ] Basic schematic metadata
 - [ ] Batch uploads
 
 ## Final direction
 
-AI-assisted subcollection organization (6.2) is deferred until after its own plan. Description storage is available as a data foundation; adding it does not enable automatic generation or grouping.
+AI-assisted subcollection organization (6.2) is deferred until after its own plan. Description storage, upload entry and AI generation are implemented. Automatic grouping is not implemented.
 
 Prioritize simplicity, convenience and practical usability over feature complexity.
 
 The application should be comfortable to leave open throughout an entire Minecraft building session, allowing builders to quickly switch between collections, find reusable assets, copy schematic commands and contribute new builds.
 
 Avoid unnecessary architectural complexity or speculative features. Review both repositories, preserve existing working functionality and make implementation decisions based on the actual codebase.
+
+Local personal-feature activation (2026-12-08): configured DB storage/index readiness passed, backend `.env` now enables the feature, and the local API was restarted. Browser-origin CORS/header/preflight checks passed. Reload Library to discover capabilities; real authenticated use remains to be exercised. Historical gate-off notes above describe earlier implementation checkpoints.

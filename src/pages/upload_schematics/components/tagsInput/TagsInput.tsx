@@ -8,14 +8,18 @@ type TagsInputProps = {
   tags: string[];
   setTags: (tags: string[]) => void;
   label?: string;
+  ariaLabel?: string;
   disabled?: boolean;
+  showManageLink?: boolean;
 };
 
 function TagsInput({
   tags,
   setTags,
   label = "Tags",
+  ariaLabel,
   disabled = false,
+  showManageLink = true,
 }: TagsInputProps) {
   const {
     tags: vocabulary,
@@ -42,6 +46,7 @@ function TagsInput({
     <div className="tags-input">
       <MultiSelect
         label={label}
+        aria-label={ariaLabel}
         placeholder="Select studio tags"
         data={options}
         value={tags}
@@ -68,34 +73,36 @@ function TagsInput({
           pill: "tags-input__pill",
         }}
       />
-      <Group gap="xs" mt={4}>
-        {error && (
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            onClick={() => void fetchTags()}
-          >
-            Retry tags
-          </Button>
-        )}
-        {canManage && (
-          <Anchor
-            component={Link}
-            to="/settings/tags"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tags-input__manage-link"
-            size="xs"
-          >
-            Manage tags
-          </Anchor>
-        )}
-        {hasLoaded && !vocabulary.length && !canManage && (
-          <Text size="xs" c="dimmed">
-            Ask the studio owner to add tags.
-          </Text>
-        )}
-      </Group>
+      {(error || (canManage && showManageLink) || (hasLoaded && !vocabulary.length && !canManage)) && (
+        <Group gap="xs" mt={4}>
+          {error && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              onClick={() => void fetchTags()}
+            >
+              Retry tags
+            </Button>
+          )}
+          {canManage && showManageLink && (
+            <Anchor
+              component={Link}
+              to="/settings/tags"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tags-input__manage-link"
+              size="xs"
+            >
+              Manage tags
+            </Anchor>
+          )}
+          {hasLoaded && !vocabulary.length && !canManage && (
+            <Text size="xs" c="dimmed">
+              Ask the studio owner to add tags.
+            </Text>
+          )}
+        </Group>
+      )}
     </div>
   );
 }

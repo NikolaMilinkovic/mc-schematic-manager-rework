@@ -60,7 +60,7 @@ async function mutate(
         success: false,
         message: "Account changed. Reload tags before continuing.",
       };
-    void useSchematicsStore.getState().fetchSchematics();
+    void useSchematicsStore.getState().fetchSchematics(undefined, true);
     void useCollectionsStore.getState().fetchCollections();
     return {
       success: true,

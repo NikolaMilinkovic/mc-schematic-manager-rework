@@ -1,14 +1,6 @@
 import { useTagsStore } from "../../../../store/tags_store";
-import { useId, useState } from "react";
-import {
-  ActionIcon,
-  Button,
-  Stack,
-  TextInput,
-  Title,
-} from "@mantine/core";
-import { useLocalStorage } from "@mantine/hooks";
-import { IconChevronRight, IconChevronLeft, IconX } from "@tabler/icons-react";
+import { useRef, useState } from "react";
+import { Button, Stack, TextInput } from "@mantine/core";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { compressImage, encodeToBlurHash } from "../../../../lib/imageUtils";
 import {
@@ -21,7 +13,7 @@ import "./add-collection.scss";
 
 type AddCollectionProps = {
   onSuccess?: (collection?: Collection) => void;
-  onCollapse?: () => void;
+  onSubmittingChange?: (busy: boolean) => void;
   parentId?: string | null;
 };
 
@@ -44,20 +36,16 @@ async function toBase64(file: Blob): Promise<string> {
 
 function AddCollection({
   onSuccess,
-  onCollapse,
+  onSubmittingChange,
   parentId,
 }: AddCollectionProps) {
   const createCollection = useCollectionsStore(
     (state) => state.createCollection,
   );
-  const isSubmitting = useCollectionsStore((state) => state.isSubmitting);
-  const [sidebarExpanded, setSidebarExpanded] = useLocalStorage<boolean>({
-    key: "collection-add-expanded",
-    defaultValue: true,
-    getInitialValueInEffect: false,
-  });
-  const expanded = Boolean(onCollapse) || sidebarExpanded;
-  const contentId = useId();
+  const submitting = useCollectionsStore((state) => state.isSubmitting);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const isSubmitting = busy || submitting;
   const [name, setName] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -82,6 +70,7 @@ function AddCollection({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending.current || isSubmitting) return;
 
     const normalizedName = name.trim();
     const normalizedTags = uniqueTags(tags);
@@ -93,6 +82,9 @@ function AddCollection({
       return;
     }
 
+    pending.current = true;
+    setBusy(true);
+    onSubmittingChange?.(true);
     try {
       const formData = new FormData();
       formData.append("collection_name", normalizedName);
@@ -129,76 +121,60 @@ function AddCollection({
           : "Failed to add collection. Please try again.",
         "error",
       );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+      onSubmittingChange?.(false);
     }
   }
 
   return (
-    <div className="add-collection-panel" data-collapsed={!expanded}>
-      <div className="add-collection-panel__header">
-        <Title order={3} className="add-collection-panel__title">
-          Add New Collection
-        </Title>
-        <ActionIcon
-          variant="subtle"
-          radius="sm"
-          className={`add-collection-panel__collapse${onCollapse ? " ui-close-button" : ""}`}
-          disabled={Boolean(onCollapse) && isSubmitting}
-          onClick={onCollapse ?? (() => setSidebarExpanded((value) => !value))}
-          aria-label={
-            onCollapse ? "Close add collection" : expanded ? "Collapse add collection" : "Expand add collection"
-          }
-          aria-expanded={onCollapse ? undefined : expanded}
-          aria-controls={contentId}
-        >
-          {onCollapse ? <IconX size={18} /> : expanded ? (
-            <IconChevronLeft size={16} />
-          ) : (
-            <IconChevronRight size={16} />
-          )}
-        </ActionIcon>
-      </div>
+    <div className="add-collection-panel">
       <form
-        id={contentId}
-        inert={!expanded}
-        aria-hidden={!expanded}
         className="add-collection-panel__form"
         onSubmit={handleSubmit}
         onDrop={(event) => {
           event.preventDefault();
-          routeDroppedFile(event.dataTransfer.files);
+          if (!isSubmitting) routeDroppedFile(event.dataTransfer.files);
         }}
         onDragOver={(event) => event.preventDefault()}
-        onPaste={(event) => routeDroppedFile(event.clipboardData.files)}
+        onPaste={(event) => {
+          if (!isSubmitting) routeDroppedFile(event.clipboardData.files);
+        }}
       >
         <Stack gap="md">
           <TextInput
+            data-autofocus
             label="Collection name"
             placeholder="Enter collection name"
             value={name}
+            disabled={isSubmitting}
             onChange={(event) => setName(event.currentTarget.value)}
             required
             withAsterisk={false}
             radius="sm"
             classNames={{
-              label: "add-collection-panel__field-label",
-              input: "add-collection-panel__field-input",
+              label: "app-modal__field-label",
+              input: "app-modal__field-input",
             }}
           />
 
           <ImgInput
             file={imageFile}
-            onChange={setImageFile}
+            onChange={(file) => {
+              if (!isSubmitting) setImageFile(file);
+            }}
             label="Collection image"
             placeholder="Click to upload image"
           />
 
-          <TagsInput tags={tags} setTags={setTags} />
+          <TagsInput tags={tags} setTags={setTags} disabled={isSubmitting} />
 
           <Button
             type="submit"
             radius="xs"
             loading={isSubmitting}
-            className="add-collection-panel__button"
+            className="ui-button-template ui-button-template--accent add-collection-panel__button"
           >
             Add Collection
           </Button>

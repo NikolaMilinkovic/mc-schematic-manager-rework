@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Drawer, Text } from "@mantine/core";
+import { Alert, Button, Text } from "@mantine/core";
 import {
   useCollectionsStore,
   type CollectionDetail,
@@ -11,6 +11,7 @@ import customFetch from "../../lib/custom_fetch";
 import { popupMessage } from "../../lib/popupMessage";
 import ActionConfirmModal from "../../components/actionConfirmModal/ActionConfirmModal";
 import Loading from "../../components/loading/Loading";
+import AppModal from "../../components/appModal/AppModal";
 import CollectionEditor from "../collections/components/collection_details/CollectionEditor";
 import CreateSchematicModal from "../collections/components/collection_details/CreateSchematicModal";
 import ManageSchematicsModal from "../collections/components/collection_details/ManageSchematicsModal";
@@ -37,6 +38,7 @@ export default function LibraryActionPanel({
   const [remove, setRemove] = useState(kind === "delete");
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editorBusy, setEditorBusy] = useState(false);
   const pending = useRef(false);
   const mounted = useRef(false);
   const submitting = useCollectionsStore((state) => state.isSubmitting);
@@ -102,7 +104,7 @@ export default function LibraryActionPanel({
         useLibraryStore.getState().fetchTree(),
         useCollectionsStore.getState().fetchCollections(),
         useCollectionsStore.getState().fetchCollectionOptions(),
-        useSchematicsStore.getState().fetchSchematics(),
+        useSchematicsStore.getState().fetchSchematics(undefined, true),
       ]);
       if (!current()) return;
       const refreshed = reads.every(
@@ -128,25 +130,22 @@ export default function LibraryActionPanel({
     }
   }
   function close() {
-    if (!busy && !submitting) onClose();
+    if (!busy && !editorBusy && !submitting && !remove) onClose();
   }
   return (
     <>
-      <Drawer
+      <AppModal
         opened={kind === "edit"}
         onClose={close}
-        position="right"
-        size={380}
+        size="lg"
         title="Edit collection"
-        classNames={{
-          content: "collection-details__drawer",
-          body: "collection-details__drawer-body",
-        }}
+        busy={busy || editorBusy || submitting}
       >
         {loaded.collection ? (
           <CollectionEditor
             collection={loaded.collection}
             onDelete={() => setRemove(true)}
+            onSubmittingChange={setEditorBusy}
           />
         ) : loaded.error ? (
           <Alert color="red">
@@ -161,7 +160,7 @@ export default function LibraryActionPanel({
         ) : (
           <Loading />
         )}
-      </Drawer>
+      </AppModal>
       {kind === "upload" && (
         <CreateSchematicModal
           opened

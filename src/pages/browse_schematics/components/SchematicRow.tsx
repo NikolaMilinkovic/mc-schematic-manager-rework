@@ -27,6 +27,8 @@ import {
 import { useHoldSelection } from "./useHoldSelection";
 import type { SchematicDrag } from "../../library/schematicDragContext";
 import "./schematic-row.scss";
+import SchematicFavoriteButton from "./SchematicFavoriteButton";
+import { useSchematicPersonalStore } from "../../../store/schematic_personal_store";
 
 type SchematicPermissionKey =
   | "get_schematic"
@@ -76,11 +78,13 @@ function SchematicRow({
   selectionMode = false,
   selected = false,
   onSelect,
-  actionsDisabled = false,
+  actionsDisabled: externalActionsDisabled = false,
   interactionScope = "",
   selectionDrag,
   onAddToCollection,
 }: SchematicRowProps) {
+  const personalLocked = useSchematicPersonalStore((state) => state.pending.has(schematic._id) || state.uncertain.has(schematic._id));
+  const actionsDisabled = externalActionsDisabled || personalLocked;
   const activeUser = useUserStore(selectActiveUser);
   const [copied, setCopied] = useState(false);
   const [loadedImage, setLoadedImage] = useState<string | null>(null);
@@ -259,6 +263,7 @@ function SchematicRow({
           aria-label={`${selectionMode ? (selected ? "Unselect" : "Select") : canGetSchematic ? "Copy" : "Select"} ${schematic.name}`}
           aria-pressed={selectionMode ? selected : undefined}
           aria-disabled={actionsDisabled || isBusy}
+          aria-description={copied ? "Copied!" : undefined}
           onClick={handleRowClick}
           draggable={Boolean(selectionDrag) && !actionsDisabled && !isBusy}
           onDragStart={(event) => {
@@ -312,26 +317,12 @@ function SchematicRow({
         <Text className="schematic-row__title">{schematic.name}</Text>
 
         <Group gap={6} className="schematic-row__actions" wrap="nowrap">
+          <SchematicFavoriteButton schematic={schematic} className="schematic-row__favorite-button schematic-row__button schematic-row__button--muted"
+            disabled={actionsDisabled || isBusy || selectionMode || confirmOpen} />
           {Boolean((activeUser?.permissions as { collection?: { edit_collection?: boolean } } | undefined)?.collection?.edit_collection) && onAddToCollection && (
             <Button variant="subtle" size="xs" disabled={actionsDisabled || isBusy}
               className="schematic-row__button schematic-row__button--muted"
               onClick={() => onAddToCollection(schematic)}>Add to collection</Button>
-          )}
-          {canGetSchematic && (
-            <Button
-              radius="xs"
-              variant="subtle"
-              size="xs"
-              onClick={(event) => {
-                event.stopPropagation();
-                void handleGetSchematic();
-              }}
-              loading={isBusy}
-              disabled={actionsDisabled || isBusy}
-              className="schematic-row__button schematic-row__button--get"
-            >
-              {copied ? "Copied!" : "Get"}
-            </Button>
           )}
 
           {onOpenDemo && (

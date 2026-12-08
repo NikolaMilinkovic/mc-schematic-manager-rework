@@ -18,6 +18,15 @@ export function getAuthUrl(path: string): string {
   return `${apiUrl}/auth${path}`;
 }
 
+export function getApiUrl(path: string): string {
+  return `${apiUrl}${path}`;
+}
+
+export function getAuthCredential(): string | null {
+  try { return getCookieValue("token"); }
+  catch { return null; }
+}
+
 export async function requestLogout(): Promise<void> {
   const token = getCookieValue("token");
 

@@ -1,4 +1,5 @@
 const apiUrl = import.meta.env.VITE_BACKEND_URL;
+import { useUserStore } from "../store/user_store";
 
 type CustomFetchHeaders = Record<string, string>;
 
@@ -51,6 +52,7 @@ async function customFetch<TData = unknown>(
   signal?: AbortSignal,
 ): Promise<CustomFetchResponse<TData>> {
   const token = getCookieValue("token");
+  const authEpoch = useUserStore.getState().sessionEpoch;
   const defaultHeaders: CustomFetchHeaders = {
     ...(token ? { authorization: token } : {}),
   };
@@ -63,7 +65,8 @@ async function customFetch<TData = unknown>(
     signal,
   });
 
-  if (response.status === 401) {
+  if (response.status === 401 && authEpoch === useUserStore.getState().sessionEpoch &&
+      (headers.authorization ?? token) === getCookieValue("token")) {
     clearPersistedAuthState();
 
     if (

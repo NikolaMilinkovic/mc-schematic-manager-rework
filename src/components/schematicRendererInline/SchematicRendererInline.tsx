@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { SchematicRenderer as RendererType } from "schematic-renderer";
+import { canReadCanvasPixels } from "../../lib/canvasReadback";
+import { capturePreviewViews } from "./capture-preview-views";
 import { waitForPreviewTask } from "../schematicRendererModal/preview-lifecycle";
 import {
   DEFAULT_RESOURCE_PACK_PATH,
@@ -10,10 +12,17 @@ import {
 } from "../schematicRendererModal/preview-resources";
 import "./schematic-renderer-inline.scss";
 
+export type SchematicRendererInlineHandle = {
+  captureImage: () => Promise<File>;
+  captureViews: (signal: AbortSignal) => Promise<Blob[]>;
+};
+
 type SchematicRendererInlineProps = {
+  ref?: Ref<SchematicRendererInlineHandle>;
   schematicFile: File | null;
   schematicName?: string;
   className?: string;
+  onReady?: (file: File) => void;
 };
 
 function disablePreviewHighlights(renderer: unknown): void {
@@ -311,12 +320,15 @@ async function patchMissingBlockEntitiesTag(
 }
 
 function SchematicRendererInline({
+  ref,
   schematicFile,
   schematicName,
   className,
+  onReady,
 }: SchematicRendererInlineProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<RendererType | null>(null);
+  const readyFileRef = useRef<File | null>(null);
   const runIdRef = useRef(0);
 
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
@@ -324,6 +336,76 @@ function SchematicRendererInline({
   );
   const [stage, setStage] = useState("idle");
   const [errorMessage, setErrorMessage] = useState("");
+
+  useImperativeHandle(ref, () => {
+    function getReadyPreview() {
+      const canvas = canvasRef.current;
+      const renderer = rendererRef.current;
+      if (
+        status !== "ready" ||
+        !schematicFile ||
+        readyFileRef.current !== schematicFile ||
+        !canvas ||
+        !renderer?.renderManager ||
+        canvas.width <= 0 ||
+        canvas.height <= 0
+      ) {
+        throw new Error(
+          "The 3D preview is not ready. Wait for it to finish loading, or upload a preview image.",
+        );
+      }
+      if (!canReadCanvasPixels()) {
+        throw new Error(
+          "Browser privacy settings prevent preview capture. Allow canvas access for this site, or upload a preview image.",
+        );
+      }
+      return { canvas, renderer, manager: renderer.renderManager, file: schematicFile };
+    }
+
+    return {
+      async captureImage() {
+        const { canvas, renderer, manager, file } = getReadyPreview();
+        // Render and export in the same task to preserve the current camera view.
+        // Avoid resizing the renderer or including the preview's UI.
+        manager.render();
+        let blob: Blob;
+        try {
+          blob = await new Promise<Blob>((resolve, reject) => {
+            canvas.toBlob((image) => {
+              if (image) resolve(image);
+              else reject(new Error("Canvas export returned no image."));
+            }, "image/png");
+          });
+        } catch {
+          throw new Error(
+            "Could not capture the 3D preview. Try again, or upload a preview image.",
+          );
+        }
+        if (readyFileRef.current !== file || rendererRef.current !== renderer) {
+          throw new Error("The schematic changed during capture. Please try again.");
+        }
+        return new File(
+          [blob],
+          `${file.name.replace(/\.[^.]+$/, "")}-preview.png`,
+          { type: "image/png" },
+        );
+      },
+      async captureViews(signal) {
+        const { canvas, renderer, file } = getReadyPreview();
+        const images = await capturePreviewViews(renderer, canvas, signal);
+        if (readyFileRef.current !== file || rendererRef.current !== renderer) {
+          throw new Error("The schematic changed during capture. Please try again.");
+        }
+        return images;
+      },
+    };
+  }, [schematicFile, status]);
+
+  useEffect(() => {
+    if (status === "ready" && schematicFile && readyFileRef.current === schematicFile) {
+      onReady?.(schematicFile);
+    }
+  }, [onReady, schematicFile, status]);
 
   useEffect(() => {
     if (!schematicFile) {
@@ -348,6 +430,7 @@ function SchematicRendererInline({
   }, [schematicFile]);
 
   useEffect(() => {
+    readyFileRef.current = null;
     if (!schematicFile) {
       const renderer = rendererRef.current as any;
       rendererRef.current = null;
@@ -577,6 +660,7 @@ function SchematicRendererInline({
         throwIfCanceled();
 
         if (!canceled) {
+          readyFileRef.current = fileSnapshot;
           setStatus("ready");
           updateStage("ready");
         }
@@ -598,6 +682,7 @@ function SchematicRendererInline({
 
     return () => {
       canceled = true;
+      readyFileRef.current = null;
       controller.abort();
 
       const renderer = rendererRef.current as any;

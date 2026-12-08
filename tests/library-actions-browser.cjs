@@ -62,13 +62,14 @@ async function treeOrder(page) {
     });
     await page.waitForFunction(() => document.body.textContent.includes("Collection ordering unavailable"));
     await menu(page, a);
-    assert.equal(await page.$$eval('[role="menuitem"]', items => items.find(item => item.textContent.trim() === "Move up")?.getAttribute("data-disabled")), "true");
+    assert.equal(await page.$$eval('[role="menuitem"]', items => items.find(item => item.textContent.trim() === "Pin to top")?.getAttribute("data-disabled")), "true");
     await page.keyboard.press("Escape");
     state.orderingEnabled = true;
     await clickText(page, "Reload collections");
     await page.waitForFunction(() => !document.body.textContent.includes("Collection ordering unavailable"));
     await menu(page, a);
-    assert.equal(await page.$$eval('[role="menuitem"]', items => items.find(item => item.textContent.trim() === "Move up")?.hasAttribute("data-disabled")), false);
+    assert.equal(await page.$$eval('[role="menuitem"]', items => items[0].textContent.trim()), "Pin to top");
+    assert.equal(await page.$$eval('[role="menuitem"]', items => items.find(item => item.textContent.trim() === "Pin to top")?.hasAttribute("data-disabled")), false);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
     await expandAll(page);
@@ -164,8 +165,9 @@ async function treeOrder(page) {
       b,
     );
     assert.equal(new URL(page.url()).pathname, `/library/collections/${a}`);
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Close edit collection"]').disabled);
     await page.keyboard.press("Escape");
-    await wait(300);
+    await page.waitForSelector('[role="dialog"]', { hidden: true });
     await page.click('button[aria-label="Collapse all collections"]');
     await page.waitForFunction(
       (id) =>
@@ -216,8 +218,7 @@ async function treeOrder(page) {
     assert.equal(await page.$eval('input[aria-label="Search collections"]', el => el.value), "");
     console.log("Targeted editor and expand/collapse/reveal passed.");
 
-    await menu(page, a);
-    await clickText(page, "Move up", '[role="menuitem"]');
+    await drag(page, row(c), row(a), 0.1);
     await page.waitForFunction(() =>
       document
         .querySelector(".library__sidebar-browser")
@@ -238,7 +239,7 @@ async function treeOrder(page) {
     await menu(page, a);
     await clickText(
       page,
-      "Sort this level alphabetically",
+      "Sort collection alphabetically",
       '[role="menuitem"]',
     );
     await page.waitForFunction(
@@ -273,7 +274,7 @@ async function treeOrder(page) {
     await menu(page, a);
     await clickText(
       page,
-      "Sort this level alphabetically",
+      "Sort collection alphabetically",
       '[role="menuitem"]',
     );
     await page.waitForFunction(
@@ -449,7 +450,7 @@ async function treeOrder(page) {
     assert.ok(
       !labels.includes("Edit collection") &&
         !labels.includes("Manage schematics") &&
-        !labels.includes("Move up"),
+        !labels.includes("Pin to top"),
     );
     await clickText(page, "Copy link", '[role="menuitem"]');
     await page.waitForFunction(

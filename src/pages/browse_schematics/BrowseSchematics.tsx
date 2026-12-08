@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,8 @@ import {
 } from "@tabler/icons-react";
 import { useMediaQuery } from "@mantine/hooks";
 import { useSchematicsStore } from "../../store/schematic_store";
+import type { SchematicView } from "../../store/schematic_store";
+import { useSchematicPersonalStore } from "../../store/schematic_personal_store";
 import { useCollectionsStore } from "../../store/collections_store";
 import Loading from "../../components/loading/Loading";
 import SchematicRendererModal from "../../components/schematicRendererModal/SchematicRendererModal";
@@ -45,16 +48,18 @@ const LAYOUT_MODE_STORAGE_KEY = "schematic-layout-mode";
 function BrowseSchematics({
   embedded = false,
   folderContent,
+  view = "library",
 }: {
   embedded?: boolean;
   folderContent?: ReactNode;
+  view?: SchematicView;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [visibleCardsCount, setVisibleCardsCount] = useState(0);
   const [draftSearchTerm, setDraftSearchTerm] = useState("");
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingSchematic, setEditingSchematic] = useState<Schematic | null>(
     null,
   );
@@ -80,6 +85,7 @@ function BrowseSchematics({
   const pageSize = useSchematicsStore((state) => state.pageSize);
   const totalCount = useSchematicsStore((state) => state.totalCount);
   const fetchSchematics = useSchematicsStore((state) => state.fetchSchematics);
+  const personalScope = useSchematicPersonalStore((state) => state.scope);
   const setSearchTerm = useSchematicsStore((state) => state.setSearchTerm);
   const setSelectedTags = useSchematicsStore((state) => state.setSelectedTags);
   const setSelectedCollectionIds = useSchematicsStore(
@@ -98,7 +104,7 @@ function BrowseSchematics({
   );
 
   const selection = useSchematicSelection(
-    JSON.stringify([displayMode, searchTerm, [...selectedTags].sort(), [...selectedCollectionIds].sort()]),
+    JSON.stringify([view, displayMode, searchTerm, [...selectedTags].sort(), [...selectedCollectionIds].sort()]),
     draftSearchTerm !== searchTerm,
   );
   const forgetSelectedSchematic = selection.forget;
@@ -116,9 +122,11 @@ function BrowseSchematics({
     localStorage.setItem(LAYOUT_MODE_STORAGE_KEY, displayMode);
   }, [displayMode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    useSchematicsStore.getState().setView(view);
     void fetchSchematics();
-  }, [fetchSchematics]);
+    return () => { useSchematicsStore.setState({ active: false }); };
+  }, [fetchSchematics, view, personalScope]);
 
   useEffect(() => {
     void fetchCollectionOptions();
@@ -242,11 +250,11 @@ function BrowseSchematics({
 
   const handleOpenEdit = useCallback((schematic: Schematic) => {
     setEditingSchematic(schematic);
-    setEditDrawerOpen(true);
+    setEditModalOpen(true);
   }, []);
 
-  function handleCloseEditDrawer() {
-    setEditDrawerOpen(false);
+  function handleCloseEditModal() {
+    setEditModalOpen(false);
     setEditingSchematic(null);
   }
 
@@ -307,8 +315,6 @@ function BrowseSchematics({
     <section
       className={`browse-schematics${embedded ? " browse-schematics--embedded" : " page-fade-in"}`}
     >
-      {!isCompactHeaderLayout && <BrowseFilters {...filtersProps} />}
-
       <main className="browse-schematics__content">
         <div
           className={`browse-schematics__content-header${
@@ -317,11 +323,9 @@ function BrowseSchematics({
               : ""
           }`}
         >
-          {isCompactHeaderLayout && (
-            <div className="browse-schematics__header-left">
-              <BrowseFilters {...filtersProps} forceToggle />
-            </div>
-          )}
+          <div className="browse-schematics__header-left">
+            <BrowseFilters {...filtersProps} />
+          </div>
 
           {!embedded && (
             <Text
@@ -415,7 +419,7 @@ function BrowseSchematics({
         </div>
 
         {<SchematicSelectionToolbar selection={selection} page={schematics} pageLoading={isLoading} />}
-        <div className="browse-schematics__content-body" ref={contentRef} data-schematic-list tabIndex={-1} role="region" aria-label="Schematics">
+        <div className="browse-schematics__content-body" ref={contentRef} data-schematic-list tabIndex={-1} role="region" aria-label="Schematics" aria-busy={isLoading}>
           {folderContent}
           {error && (
             <Text
@@ -502,14 +506,14 @@ function BrowseSchematics({
         opened={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
         onSuccess={() => {
-          void fetchSchematics(currentPage);
+          void refreshSchematicWorkspace();
         }}
       />
 
       <EditSchematic
-        opened={editDrawerOpen}
+        opened={editModalOpen}
         schematic={editingSchematic}
-        onClose={handleCloseEditDrawer}
+        onClose={handleCloseEditModal}
         onUpdated={(payload) => {
           selection.reset();
           const imageUpdate = payload.imageBase64
@@ -530,6 +534,7 @@ function BrowseSchematics({
             ...imageUpdate,
             last_updated: new Date().toISOString(),
           });
+          void refreshSchematicWorkspace(undefined, "edit");
         }}
       />
 

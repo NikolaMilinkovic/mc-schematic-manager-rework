@@ -1,7 +1,6 @@
 import {
   memo,
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -11,12 +10,14 @@ import {
 } from "react";
 import { Card, Menu, Portal, Text } from "@mantine/core";
 import {
+  IconDots,
   IconCheck,
   IconCube,
   IconDownload,
   IconEdit,
   IconTrash,
   IconFolderMinus,
+  IconFolderPlus,
 } from "@tabler/icons-react";
 import { Blurhash } from "react-blurhash";
 import { useNavigate } from "react-router-dom";
@@ -41,6 +42,8 @@ import {
   downloadSchematicAction,
 } from "./methods/schematic-card-methods";
 import "./schematic-card.scss";
+import SchematicFavoriteButton from "./SchematicFavoriteButton";
+import { useSchematicPersonalStore } from "../../../store/schematic_personal_store";
 
 type SchematicCardProps = {
   schematic: Schematic;
@@ -67,12 +70,15 @@ function SchematicCard({
   selectionMode = false,
   selected = false,
   onSelect,
-  actionsDisabled = false,
+  actionsDisabled: externalActionsDisabled = false,
   interactionScope = "",
   onUncertain,
   selectionDrag,
   onAddToCollection,
 }: SchematicCardProps) {
+  const personalLocked = useSchematicPersonalStore((state) => state.pending.has(schematic._id) || state.uncertain.has(schematic._id));
+  const personalSupported = useSchematicPersonalStore((state) => state.capability === "supported");
+  const actionsDisabled = externalActionsDisabled || personalLocked;
   const activeUser = useUserStore(selectActiveUser);
   const navigate = useNavigate();
   const permissions = activeUser?.permissions as
@@ -96,7 +102,8 @@ function SchematicCard({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const menuDropdown = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuReturnTarget = useRef<HTMLButtonElement | null>(null);
   const titleId = useId();
   const copy = useRef({
     generation: 0,
@@ -140,25 +147,16 @@ function SchematicCard({
       invalidateCopy();
     };
   }, [copyScope, invalidateCopy]);
-  useEffect(() => {
-    if (!menu) return;
-    const frame = requestAnimationFrame(() =>
-      menuDropdown.current
-        ?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
-        ?.focus(),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [menu]);
-
-  function openMenu(x?: number, y?: number) {
+  function openMenu(x?: number, y?: number, target = primary.current) {
     if (actionsDisabled || busy) return;
     hold.cancel();
-    const bounds = primary.current?.getBoundingClientRect();
+    menuReturnTarget.current = target;
+    const bounds = target?.getBoundingClientRect();
     setMenu({ x: x ?? bounds?.left ?? 0, y: y ?? bounds?.bottom ?? 0 });
   }
   function closeMenu() {
     setMenu(null);
-    primary.current?.focus({ preventScroll: true });
+    menuReturnTarget.current?.focus({ preventScroll: true });
   }
   async function handleCopy() {
     if (!canCopy || actionsDisabled || busy) return;
@@ -193,7 +191,7 @@ function SchematicCard({
     ) {
       event.preventDefault();
       event.stopPropagation();
-      openMenu();
+      openMenu(undefined, undefined, event.currentTarget);
     }
   }
   function requestConfirm(mode: "delete" | "remove") {
@@ -217,6 +215,13 @@ function SchematicCard({
     const index = buttons.indexOf(primary.current!);
     const nextId = buttons[index + 1]?.dataset.schematicId,
       previousId = buttons[index - 1]?.dataset.schematicId;
+    const actionPath = window.location.pathname;
+    const restoreFocus = () => requestAnimationFrame(() => {
+      if (!list?.isConnected || window.location.pathname !== actionPath || account !== libraryAccountKey() || epoch !== useLibraryStore.getState().accountEpoch) return;
+      const candidates = [...list.querySelectorAll<HTMLButtonElement>(".schematic-card__primary")];
+      (candidates.find((button) => button.dataset.schematicId === nextId) ??
+        candidates.find((button) => button.dataset.schematicId === previousId) ?? list).focus({ preventScroll: true });
+    });
     try {
       const result = await runSchematicBulkAction({
         action: confirm,
@@ -230,8 +235,10 @@ function SchematicCard({
           account === libraryAccountKey() &&
           epoch === useLibraryStore.getState().accountEpoch &&
           result.outcome !== "rejected"
-        )
+        ) {
           await refreshSchematicWorkspace(account);
+          if (result.outcome === "committed") restoreFocus();
+        }
         return;
       }
       if (result.outcome === "unknown") {
@@ -256,23 +263,7 @@ function SchematicCard({
             : "error",
         );
         await onRemoved?.(schematic._id);
-        requestAnimationFrame(() => {
-          if (!list?.isConnected) return;
-          const candidates = [
-            ...list.querySelectorAll<HTMLButtonElement>(
-              ".schematic-card__primary",
-            ),
-          ];
-          (
-            candidates.find(
-              (button) => button.dataset.schematicId === nextId,
-            ) ??
-            candidates.find(
-              (button) => button.dataset.schematicId === previousId,
-            ) ??
-            list
-          ).focus({ preventScroll: true });
-        });
+        restoreFocus();
       } else setConfirmError(result.message);
     } finally {
       actionPending.current = false;
@@ -391,6 +382,23 @@ function SchematicCard({
             </div>
           )}
         </div>
+        <button
+          ref={menuTrigger}
+          type="button"
+          className="schematic-card__menu-button"
+          data-has-preview={Boolean(onOpenDemo)}
+          data-has-favorite={personalSupported}
+          aria-label={`Actions for ${schematic.name}`}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menu)}
+          disabled={actionsDisabled || busy}
+          onClick={() => openMenu(undefined, undefined, menuTrigger.current)}
+          onKeyDown={handleKeyDown}
+        >
+          <IconDots size={18} />
+        </button>
+        <SchematicFavoriteButton schematic={schematic} className="schematic-card__favorite-button"
+          hasPreview={Boolean(onOpenDemo)} disabled={actionsDisabled || busy || selectionMode || Boolean(confirm)} />
         {onOpenDemo && (
           <button
             type="button"
@@ -417,7 +425,7 @@ function SchematicCard({
         position="bottom-start"
         floatingStrategy="fixed"
         offset={0}
-        middlewares={{ flip: false, shift: false }}
+        middlewares={{ flip: true, shift: true }}
         returnFocus={false}
         trapFocus
         zIndex={400}
@@ -438,7 +446,6 @@ function SchematicCard({
           </Menu.Target>
         </Portal>
         <Menu.Dropdown
-          ref={menuDropdown}
           onClick={(event) => event.stopPropagation()}
         >
           <Menu.Item
@@ -449,7 +456,7 @@ function SchematicCard({
             Select
           </Menu.Item>
           {permissions?.collection?.edit_collection && onAddToCollection && (
-            <Menu.Item disabled={actionsDisabled || busy} onClick={() => onAddToCollection(schematic)}>
+            <Menu.Item leftSection={<IconFolderPlus size={16} />} disabled={actionsDisabled || busy} onClick={() => onAddToCollection(schematic)}>
               Add to collection
             </Menu.Item>
           )}

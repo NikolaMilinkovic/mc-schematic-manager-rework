@@ -6,6 +6,15 @@ Make the Library folder sidebar support direct schematic transfers, collection a
 
 ## Proposed behavior
 
+Reversible collection organization and schematic moves use optimistic UI:
+apply the move immediately, save in the background, and show no success toast.
+Rejected or uncertain writes restore the prior visible state and show an error.
+Unknown outcomes stay blocked pending reload/review. Reads cannot overwrite a
+pending move; confirmed saves reconcile server counts and pagination. Moving
+schematics preserves all memberships except the explicit source/destination.
+Library-only filters that cannot prove an item no longer matches retain it until
+the server refresh; unfiltered Library always retains moved schematics.
+
 | Interaction | Result |
 | --- | --- |
 | Click a schematic without dragging | Keep its existing click behavior. |
@@ -123,7 +132,7 @@ Start collection dragging from its row after movement, excluding its ellipsis. C
 | Bottom 25% | After target, under target's parent | Horizontal insertion line. |
 | Library row | Move to root, using its alphabetical/manual mode | Root highlight and “Move to Library” label. |
 
-Recompute the visible placement as the pointer moves. Indent insertion lines to the destination sibling level; an after indicator belongs after the target's entire visible subtree. Show the dragged collection name, and indicate that its subtree moves with it. Avoid repeated success/hover toasts; use local preview feedback and one completion message.
+Recompute the visible placement as the pointer moves. Indent insertion lines to the destination sibling level; an after indicator belongs after the target's entire visible subtree. Show the dragged collection name, and indicate that its subtree moves with it. Use local optimistic feedback; successful organization actions stay silent and failures show one error popup.
 
 Expand a collapsed destination after approximately 600ms of center hover. Cancel the timer on leaving, entering an insertion zone, or ending the gesture. Allow edge scrolling inside the folder list. Scrolling must not navigate or submit a move. Keep the active route stable; if the currently viewed collection or an ancestor moves, update its breadcrumb path after refresh.
 

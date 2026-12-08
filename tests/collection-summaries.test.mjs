@@ -2,13 +2,14 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
+import { stubPersonalImports } from './personal-store-stub.mjs';
 import { createStore } from 'zustand/vanilla';
 
 globalThis.__collectionUserStore = createStore(() => ({ activeUser: null }));
 
 // Run the actual store with only its HTTP boundary mocked; no browser or new dependency.
 const source = await readFile(new URL('../src/store/collections_store.ts', import.meta.url), 'utf8');
-const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText
+const js = stubPersonalImports(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText)
   .replace('from "zustand"', `from ${JSON.stringify(import.meta.resolve('zustand'))}`)
   .replace('import customFetch from "../lib/custom_fetch";', 'const customFetch = (...args) => globalThis.__collectionFetch(...args);')
   .replace('import { useUserStore } from "./user_store";', 'const useUserStore = globalThis.__collectionUserStore;');

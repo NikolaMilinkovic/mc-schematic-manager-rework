@@ -1,14 +1,8 @@
 @use "../../global/animations.scss" as animations;
-@use "../../global/side-panel.scss" as side-panel;
 @use "../../global/card.scss" as card;
 
 .browse-schematics {
   --page-gap: 20px;
-  --filters-width: #{side-panel.$side-panel-width};
-
-  &:has(> .browse-schematics__filters [data-collapsed="true"]) {
-    --filters-width: #{side-panel.$side-panel-collapsed-width};
-  }
 
   position: relative;
   isolation: isolate;
@@ -40,53 +34,6 @@
       ),
       color-mix(in srgb, var(--black) 54%, transparent);
     z-index: -1;
-  }
-
-  &__filters {
-    @include side-panel.side-panel-resize(width);
-    position: absolute;
-    top: var(--page-gap);
-    left: var(--page-gap);
-    bottom: var(--page-gap);
-    width: var(--filters-width);
-  }
-
-  &__filters-panel {
-    height: 100%;
-    overflow: hidden;
-    @include side-panel.side-panel-shell(
-      $surface-opacity: 65%,
-      $border-color: var(--border-subtle),
-      $with-shadow: false
-    );
-  }
-
-  &__filters-header {
-    @include side-panel.side-panel-header();
-  }
-
-  &__filters-title {
-    @include side-panel.side-panel-title();
-  }
-
-  &__filters-collapse {
-    @include side-panel.side-panel-toggle();
-  }
-
-  &__filters-body {
-    @include side-panel.side-panel-content();
-  }
-
-  &__filters-label {
-    color: var(--text-secondary);
-    font-size: 0.76rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-  }
-
-  &__search-input {
-    @include side-panel.side-panel-input-bg();
   }
 
   &__tag-pill {
@@ -127,9 +74,8 @@
   }
 
   &__content {
-    @include side-panel.side-panel-resize(margin-left);
     height: 100%;
-    margin-left: calc(var(--filters-width) + var(--page-gap) + 16px);
+    margin-left: 0;
     padding-left: 8px;
     padding-right: 2px;
     display: flex;
@@ -171,6 +117,7 @@
   &__header-left {
     justify-self: start;
     min-width: 0;
+    flex: 1 1 460px;
   }
 
   &__header-actions {
@@ -322,17 +269,6 @@
     --page-gap: 14px;
 
     height: calc(100vh - 66px);
-
-    &__filters {
-      position: static;
-      width: 100%;
-      margin-bottom: 12px;
-    }
-
-    &__filters-panel {
-      height: auto;
-      max-height: 42vh;
-    }
 
     &__content {
       margin-left: 0;

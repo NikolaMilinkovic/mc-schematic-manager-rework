@@ -19,6 +19,19 @@ import {
   IconFold,
   IconArrowsMaximize,
   IconFocus2,
+  IconStar,
+  IconChartBar,
+  IconPin,
+  IconPinnedOff,
+  IconExternalLink,
+  IconLink,
+  IconEdit,
+  IconUpload,
+  IconListDetails,
+  IconFolderPlus,
+  IconFolderSymlink,
+  IconSortAscendingLetters,
+  IconTrash,
 } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
 import { useLibraryStore } from "../../store/library_store";
@@ -40,6 +53,8 @@ import { SchematicDragContext } from "./schematicDragContext";
 import LibraryFolderSearch from "./LibraryFolderSearch";
 import SchematicCollectionLink from "./SchematicCollectionLink";
 import type { useLibraryExpansion } from "./useLibraryExpansion";
+import type { LibraryView } from "./libraryLocation";
+import { useSchematicPersonalStore } from "../../store/schematic_personal_store";
 
 const COLLECTION_DRAG_TYPE = "application/x-library-collection";
 export type SidebarAction =
@@ -63,6 +78,7 @@ type Preview = CollectionPlacement & {
 
 export default function LibrarySidebar({
   selectedId,
+  view,
   expanded,
   id,
   expansion,
@@ -70,6 +86,7 @@ export default function LibrarySidebar({
   onAction,
 }: {
   selectedId?: string;
+  view: LibraryView;
   expanded: boolean;
   id: string;
   expansion: ReturnType<typeof useLibraryExpansion>;
@@ -77,6 +94,7 @@ export default function LibrarySidebar({
   onAction: (action: SidebarAction, node: LibraryNode | null) => void;
 }) {
   const tree = useLibraryStore();
+  const personalSupported = useSchematicPersonalStore((state) => state.capability === "supported");
   const user = useUserStore((state) => state.activeUser);
   const permissions = user?.permissions as
     | {
@@ -216,10 +234,7 @@ export default function LibrarySidebar({
       placement.placement,
       version,
     );
-    popupMessage(
-      result.message,
-      !result.success ? "error" : result.refreshFailed ? "warning" : "success",
-    );
+    if (!result.success) popupMessage(result.message, "error");
   }
   async function resetOrder() {
     if (!menu) return;
@@ -227,29 +242,14 @@ export default function LibrarySidebar({
     const version = menu.version;
     closeMenu();
     const result = await tree.resetOrder(parent, version);
-    popupMessage(
-      result.message,
-      !result.success ? "error" : result.refreshFailed ? "warning" : "success",
-    );
+    if (!result.success) popupMessage(result.message, "error");
   }
-  function step(direction: -1 | 1) {
+  async function togglePin() {
     if (!menu?.node) return;
-    const node = menu.node;
-    const siblings = groups.get(node.parent_id) ?? [];
-    const index = siblings.findIndex((value) => value._id === node._id);
-    const target = siblings[index + direction];
-    const placement =
-      target &&
-      collectionPlacement(
-        node,
-        target,
-        direction === -1 ? "before" : "after",
-        groups,
-        byId,
-      );
-    const version = menu.version;
+    const { node, version } = menu;
     closeMenu();
-    if (placement) void savePlacement(node, placement, version);
+    const result = await tree.setPinned(node, !node.is_pinned, version);
+    if (!result.success) popupMessage(result.message, "error");
   }
   function reveal() {
     cancelHover();
@@ -458,6 +458,7 @@ export default function LibrarySidebar({
             <IconFolder size={16} />
           )}
           <span>{label}</span>
+          {node.is_pinned && <IconPin size={14} aria-label="Pinned collection" className="library__pin" />}
         </SchematicCollectionLink>
         <ActionIcon
           variant="subtle"
@@ -490,8 +491,6 @@ export default function LibrarySidebar({
       </li>
     );
   }
-  const siblings = groups.get(menu?.node?.parent_id ?? null) ?? [];
-  const menuIndex = siblings.findIndex((node) => node._id === menu?.node?._id);
   const menuMode = menu?.node?.parent_id
     ? byId.get(menu.node.parent_id)?.child_sort_mode
     : tree.rootSortMode;
@@ -562,6 +561,44 @@ export default function LibrarySidebar({
         </Text>
       )}
       <LibraryFolderSearch
+        systemViews={
+          <nav aria-label="Library views" className="library__system-views">
+            <Link
+              to="/library"
+              className="library__folder-link library__root-link"
+              aria-current={view === "library" ? "page" : undefined}
+              data-collection-drop={
+                preview?.targetId === "root" ? "inside" : undefined
+              }
+              onClick={onNavigate}
+              onContextMenu={(event) => openMenu(event, null)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "ContextMenu" ||
+                  (event.shiftKey && event.key === "F10")
+                )
+                  openMenu(event, null);
+              }}
+              draggable={false}
+              onDragOver={(event) => over(event, null)}
+              onDrop={(event) => drop(event, null)}
+            >
+              <IconFolders size={16} />
+              <span>Library</span>
+            </Link>
+            {personalSupported && ([
+              ["favorites", "Favorites", IconStar], ["frequently-used", "Frequently Used", IconChartBar],
+            ] as const).map(([target, title, Icon]) => (
+              <Link key={target} to={`/library/${target}`} className="library__folder-link library__root-link"
+                aria-current={view === target ? "page" : undefined} draggable={false} onClick={onNavigate}
+                onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+                onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "none"; }}
+                onDrop={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+                <Icon size={16} /><span>{title}</span>
+              </Link>
+            ))}
+          </nav>
+        }
         id={`${id}-search`}
         expanded={expanded}
         nodes={tree.nodes}
@@ -598,29 +635,6 @@ export default function LibrarySidebar({
             }
           }}
         >
-          <Link
-            to="/library"
-            className="library__folder-link library__root-link"
-            aria-current={!selectedId ? "page" : undefined}
-            data-collection-drop={
-              preview?.targetId === "root" ? "inside" : undefined
-            }
-            onClick={onNavigate}
-            onContextMenu={(event) => openMenu(event, null)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "ContextMenu" ||
-                (event.shiftKey && event.key === "F10")
-              )
-                openMenu(event, null);
-            }}
-            draggable={false}
-            onDragOver={(event) => over(event, null)}
-            onDrop={(event) => drop(event, null)}
-          >
-            <IconFolders size={16} />
-            <span>Library</span>
-          </Link>
           <ul className="library__tree">
             {(groups.get(null) ?? []).map(branch)}
           </ul>
@@ -671,8 +685,18 @@ export default function LibrarySidebar({
         <Menu.Dropdown ref={menuDropdown}>
           {menu?.node && (
             <>
+              {permissions?.collection?.edit_collection && (
+                <Menu.Item
+                  disabled={!writable || busyDrag}
+                  leftSection={menu.node.is_pinned ? <IconPinnedOff size={16} /> : <IconPin size={16} />}
+                  onClick={() => void togglePin()}
+                >
+                  {menu.node.is_pinned ? "Unpin collection" : "Pin to top"}
+                </Menu.Item>
+              )}
               <Menu.Item
                 component="a"
+                leftSection={<IconExternalLink size={16} />}
                 href={collectionPath(menu.node._id)}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -680,6 +704,7 @@ export default function LibrarySidebar({
                 Open in new tab
               </Menu.Item>
               <Menu.Item
+                leftSection={<IconLink size={16} />}
                 onClick={() => {
                   if (menu.node) void copyLink(menu.node);
                 }}
@@ -688,17 +713,17 @@ export default function LibrarySidebar({
               </Menu.Item>
               <Menu.Divider />
               {permissions?.collection?.edit_collection && (
-                <Menu.Item onClick={() => action("edit")}>
+                <Menu.Item leftSection={<IconEdit size={16} />} onClick={() => action("edit")}>
                   Edit collection
                 </Menu.Item>
               )}
               {permissions?.schematic?.edit_schematic && (
-                <Menu.Item onClick={() => action("upload")}>
+                <Menu.Item leftSection={<IconUpload size={16} />} onClick={() => action("upload")}>
                   Upload schematic
                 </Menu.Item>
               )}
               {permissions?.collection?.edit_collection && (
-                <Menu.Item onClick={() => action("manage")}>
+                <Menu.Item leftSection={<IconListDetails size={16} />} onClick={() => action("manage")}>
                   Manage schematics
                 </Menu.Item>
               )}
@@ -706,6 +731,7 @@ export default function LibrarySidebar({
           )}
           {permissions?.collection?.add_collection && (
             <Menu.Item
+              leftSection={<IconFolderPlus size={16} />}
               disabled={tree.isMoving || submitting}
               onClick={() => action("create")}
             >
@@ -716,38 +742,21 @@ export default function LibrarySidebar({
             <>
               <Menu.Divider />
               {menu?.node && (
-                <>
-                  <Menu.Item
-                    disabled={tree.isMoving || submitting}
-                    onClick={() => action("move")}
-                  >
-                    Move to…
-                  </Menu.Item>
-                  <Menu.Item
-                    disabled={!writable || searching || menuIndex <= 0}
-                    onClick={() => step(-1)}
-                  >
-                    Move up
-                  </Menu.Item>
-                  <Menu.Item
-                    disabled={
-                      !writable ||
-                      searching ||
-                      menuIndex < 0 ||
-                      menuIndex === siblings.length - 1
-                    }
-                    onClick={() => step(1)}
-                  >
-                    Move down
-                  </Menu.Item>
-                </>
+                <Menu.Item
+                  leftSection={<IconFolderSymlink size={16} />}
+                  disabled={tree.isMoving || submitting}
+                  onClick={() => action("move")}
+                >
+                  Move to…
+                </Menu.Item>
               )}
               <Menu.Item
+                leftSection={<IconSortAscendingLetters size={16} />}
                 disabled={!writable || menuMode !== "manual"}
                 onClick={() => void resetOrder()}
               >
                 {menu?.node
-                  ? "Sort this level alphabetically"
+                  ? "Sort collection alphabetically"
                   : "Sort root collections alphabetically"}
               </Menu.Item>
             </>
@@ -756,18 +765,20 @@ export default function LibrarySidebar({
             <>
               <Menu.Divider />
               <Menu.Item
+                leftSection={<IconArrowsMaximize size={16} />}
                 disabled={expansion.allOpen || busyDrag}
                 onClick={expansion.expandAll}
               >
                 Expand all
               </Menu.Item>
               <Menu.Item
+                leftSection={<IconFold size={16} />}
                 disabled={expansion.allClosed || busyDrag}
                 onClick={expansion.collapseAll}
               >
                 Collapse all
               </Menu.Item>
-              <Menu.Item disabled={!selectedId || busyDrag} onClick={reveal}>
+              <Menu.Item leftSection={<IconFocus2 size={16} />} disabled={!selectedId || busyDrag} onClick={reveal}>
                 Reveal current collection
               </Menu.Item>
             </>
@@ -777,6 +788,7 @@ export default function LibrarySidebar({
               <Menu.Divider />
               <Menu.Item
                 color="red"
+                leftSection={<IconTrash size={16} />}
                 disabled={
                   tree.isMoving || submitting || groups.has(menu.node._id)
                 }

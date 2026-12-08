@@ -2,6 +2,8 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import { createStore } from 'zustand/vanilla';
+import { resolveMembershipImports } from './personal-store-stub.mjs';
 import {
   emptySelection,
   addSelectionPage,
@@ -132,16 +134,20 @@ let source = compile(
   )
   .replace(
     'import { useSchematicsStore } from "../store/schematic_store";',
-    "const useSchematicsStore = { getState: () => ({ fetchSchematics: async () => true }) };",
+    "const useSchematicsStore = globalThis.__selectionRoot;",
   )
   .replace(
     'import { useCollectionsStore } from "../store/collections_store";',
-    "const useCollectionsStore = { getState: () => ({ refreshCollectionsAfterWrite: async () => ({ success: true }), fetchCollectionOptions: async () => [] }) };",
+    "const useCollectionsStore = globalThis.__selectionCollections;",
   )
   .replace(
     /import\s+\{[^}]+\}\s+from "\.\.\/store\/library_store";/,
     "const libraryAccountKey = () => globalThis.__selectionAccount; const useLibraryStore = { getState: () => ({ fetchTree: async () => true }) };",
   );
+globalThis.__selectionRoot = createStore(() => ({}));
+globalThis.__selectionCollections = createStore(() => ({}));
+source = resolveMembershipImports(source).replace(/import \{[^}]*\} from "\.\.\/store\/schematic_personal_store";/,
+  'const capturePersonalRead = () => ({ session: null }); const personalReadScopeCurrent = () => true; const personalSessionCurrent = () => true; const useSchematicPersonalStore = { getState: () => ({ forget() {} }) };');
 const { runSchematicBulkAction, downloadSchematicArchive } = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 );
@@ -149,6 +155,8 @@ let serial = 0,
   calls,
   links;
 beforeEach(() => {
+  globalThis.__selectionRoot.setState({ active: false, schematics: [], selectedCollectionIds: [], totalCount: 0 });
+  globalThis.__selectionCollections.setState({ activeCollection: null, activeCollectionPage: 1, activeCollectionSearchTerm: '', activeCollectionTotalCount: 0 });
   globalThis.__selectionAccount = `account-${++serial}`;
   calls = [];
   links = [];
@@ -339,4 +347,43 @@ test("a rejected response cannot report partially succeeded IDs", async () => {
     },
   });
   assert.equal((await runSchematicBulkAction(dialog)).outcome, "unknown");
+});
+
+test('moves preview rows and counts before HTTP resolves, then roll back rejection or retain success', async () => {
+  const root = globalThis.__selectionRoot, collections = globalThis.__selectionCollections;
+  const rows = [item(1), item(2)];
+  const detail = { _id: 'source', schematicCount: 3, schematics: rows };
+  collections.setState({ activeCollection: detail, activeCollectionTotalCount: 3 });
+  root.setState({ active: true, schematics: rows, selectedCollectionIds: ['source'], totalCount: 3 });
+  let finish;
+  globalThis.__selectionFetch = () => new Promise(resolve => { finish = resolve; });
+  const dialog = { ...frozenSelection(emptySelection('scope'), 'move', 'source'), ids: ['1'] };
+  const pending = runSchematicBulkAction(dialog, 'target');
+  assert.deepEqual(collections.getState().activeCollection.schematics, [rows[1]]);
+  assert.equal(collections.getState().activeCollection.schematicCount, 2);
+  assert.deepEqual(root.getState().schematics, [rows[1]]);
+  finish({ status: 403, data: { outcome: 'rejected', succeededIds: [], failed: [{ id: '1', code: 'DENIED' }], unknownIds: [], message: 'Denied' } });
+  assert.equal((await pending).outcome, 'rejected');
+  assert.equal(collections.getState().activeCollection, detail);
+  assert.equal(root.getState().schematics, rows);
+  const saved = runSchematicBulkAction(dialog, 'target');
+  finish({ status: 200, data: { outcome: 'committed', succeededIds: ['1'], failed: [], unknownIds: [], message: 'Moved' } });
+  assert.equal((await saved).outcome, 'committed');
+  assert.deepEqual(collections.getState().activeCollection.schematics, [rows[1]]);
+});
+
+test('failed moves preserve unfiltered Library and never restore another account snapshot', async () => {
+  const root = globalThis.__selectionRoot, collections = globalThis.__selectionCollections;
+  const rows = [item(1)];
+  root.setState({ active: true, schematics: rows, totalCount: 1 });
+  collections.setState({ activeCollection: { _id: 'source', schematicCount: 1, schematics: rows }, activeCollectionTotalCount: 1 });
+  let reject;
+  globalThis.__selectionFetch = () => new Promise((_, fail) => { reject = fail; });
+  const pending = runSchematicBulkAction({ ...frozenSelection(emptySelection('scope'), 'move', 'source'), ids: ['1'] }, 'target');
+  assert.equal(root.getState().schematics, rows);
+  globalThis.__selectionAccount = 'different-account';
+  collections.setState({ activeCollection: null });
+  reject(new Error('offline'));
+  assert.equal((await pending).outcome, 'unknown');
+  assert.equal(collections.getState().activeCollection, null);
 });

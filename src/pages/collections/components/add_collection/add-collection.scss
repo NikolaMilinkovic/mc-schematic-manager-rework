@@ -1,52 +1,14 @@
-@use "../../../../global/side-panel.scss" as side-panel;
-@use "../../../../global/card.scss" as card;
-
 .add-collection-panel {
   display: flex;
   flex-direction: column;
   gap: 14px;
 
-  &__header {
-    @include side-panel.side-panel-header();
-  }
-
-  &__title {
-    @include side-panel.side-panel-title();
-  }
-
-  &__collapse {
-    @include side-panel.side-panel-toggle();
-  }
-
-  &__hint {
-    color: var(--text-secondary);
-    margin-top: -0.2rem;
-  }
-
   &__form {
-    @include side-panel.side-panel-content();
     flex: 1;
-  }
-
-  &__field-label {
-    color: var(--text-secondary);
-  }
-
-  &__field-input {
-    @include side-panel.side-panel-input();
-  }
-
-  .img-input__trigger {
-    @include side-panel.side-panel-input-bg();
-  }
-
-  .tags-input__input {
-    @include side-panel.side-panel-input-bg();
+    min-width: 0;
   }
 
   &__button {
-    @include card.card-button-base();
-    @include card.card-button-muted();
     width: 100%;
   }
 }

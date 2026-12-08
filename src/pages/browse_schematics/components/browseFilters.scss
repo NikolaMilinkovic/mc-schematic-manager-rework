@@ -1,47 +1,72 @@
+@use "../../../global/side-panel.scss" as side-panel;
+
 .browse-filters {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)) 36px;
+  align-items: flex-start;
+  gap: 8px;
   margin-bottom: 0;
 
-  &__drawer {
-    background: var(--bg-surface);
-    border-right: 1px solid var(--border-subtle);
+  > .mantine-InputWrapper-root,
+  > .tags-input {
+    min-width: 0;
   }
 
-  &__drawer-body {
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  &__clear:disabled {
+    color: var(--text-disabled);
+    opacity: 0.45;
+    cursor: default;
   }
 
-  &__drawer-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 2px;
+  .browse-filters__input,
+  .tags-input .tags-input__input {
+    @include side-panel.side-panel-input();
+    border-radius: 6px;
+    height: 36px;
+    min-height: 36px;
+    padding-block: 0;
+    font-size: 0.875rem;
+    --input-placeholder-color: var(--text-muted);
   }
 
-  &__drawer-title {
-    color: var(--text-primary);
-    font-size: 0.95rem;
-    font-weight: 700;
-  }
-
-  &__drawer-content {
+  .browse-filters__pills,
+  .tags-input .tags-input__pills-list {
+    height: 34px;
     min-height: 0;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
 
-    .browse-schematics__filters-body {
-      width: 100%;
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  .browse-filters__pills .mantine-Pill-root,
+  .tags-input .tags-input__pill {
+    flex: 0 0 auto;
+  }
+
+  .browse-filters__pills {
+    min-width: 0;
+    max-width: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+
+    &::-webkit-scrollbar {
+      display: block;
+      height: 4px;
     }
 
-    .browse-schematics__filters-panel {
-      height: auto;
-      max-height: calc(100vh - 140px);
-      overflow-y: auto;
-      overflow-x: hidden;
-      border: 1px solid var(--border-subtle);
+    &::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 4px;
     }
+  }
+
+  @media (max-width: 620px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
+
+    > :first-child { grid-column: 1 / -1; }
   }
 }

@@ -31,14 +31,14 @@ import "./collectionDetails.scss";
 
 export default function CollectionEditor({
   collection,
-  compact = true,
   onDelete,
   onSaved,
+  onSubmittingChange,
 }: {
   collection: CollectionDetail;
-  compact?: boolean;
   onDelete?: () => void;
   onSaved?: () => void;
+  onSubmittingChange?: (busy: boolean) => void;
 }) {
   const user = useUserStore((state) => state.activeUser);
   const permissions = user?.permissions as
@@ -57,7 +57,6 @@ export default function CollectionEditor({
   const mounted = useRef(false);
   const submitting = useCollectionsStore((state) => state.isSubmitting);
   const isSubmitting = busy || submitting;
-  const isCompactLayout = compact;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -88,6 +87,7 @@ export default function CollectionEditor({
     }
     pending.current = true;
     setBusy(true);
+    onSubmittingChange?.(true);
     const account = libraryAccountKey();
     const epoch = useLibraryStore.getState().accountEpoch;
     const current = () =>
@@ -130,15 +130,14 @@ export default function CollectionEditor({
     } finally {
       pending.current = false;
       if (current()) setBusy(false);
+      if (mounted.current) onSubmittingChange?.(false);
     }
   }
   return (
     <Card
-      className={`collection-details__editor-card${
-        isCompactLayout ? " collection-details__editor-card--sidebar" : ""
-      }`}
+      className="collection-details__editor-card"
       radius="sm"
-      p="lg"
+      p={0}
     >
       <div className="collection-details__editor-header">
         <div className="collection-details__editor-heading">
@@ -212,8 +211,8 @@ export default function CollectionEditor({
                 onChange={(event) => setName(event.currentTarget.value)}
                 radius="sm"
                 classNames={{
-                  label: "collection-details__field-label",
-                  input: "collection-details__field-input ui-input-template",
+                  label: "app-modal__field-label",
+                  input: "app-modal__field-input",
                 }}
               />
 

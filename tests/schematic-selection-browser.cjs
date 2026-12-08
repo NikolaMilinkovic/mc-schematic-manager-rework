@@ -207,6 +207,8 @@ async function setup(browser, canCopy = true, mobile = false) {
         if ((request.headers()["content-type"] || "").includes("application/json")) post = JSON.parse(request.postData());
         else for (const match of request.postData().matchAll(/name="([^"]+)"\r\n\r\n([\s\S]*?)\r\n--/g)) post[match[1]] = match[2];
       }
+      if (request.method() !== "GET" && state.beforeWrite)
+        await state.beforeWrite(path);
       let status = 200,
         body = {};
       if (path === "/collections/tree")
@@ -265,6 +267,18 @@ async function setup(browser, canCopy = true, mobile = false) {
             image: { publicId: "x", url: "" },
             schematics: rows,
           };
+      } else if (request.method() === "PATCH" && path.endsWith("/pin")) {
+        state.mutations.push({ path, post });
+        if (state.failure === "network") return request.abort("failed");
+        if (state.failure === "missing") { status = 404; body = { message: "Not Found" }; }
+        else if (post.layout_version !== state.layoutVersion || state.failure === "rejected") {
+          status = 409; body = { message: "Collection order changed." };
+        } else {
+          const node = state.nodes.find(node => node._id === path.split("/").at(-2));
+          node.is_pinned = post.is_pinned;
+          state.layoutVersion++;
+          body = { layout_version: state.layoutVersion, message: post.is_pinned ? "Collection pinned." : "Collection unpinned." };
+        }
       } else if (request.method() === "PATCH" && (path.endsWith("/placement") || path === "/collections/order")) {
         state.mutations.push({ path, post });
         if (state.failure === "network") return request.abort("failed");
@@ -279,7 +293,7 @@ async function setup(browser, canCopy = true, mobile = false) {
             const id = path.split("/").at(-2);
             const node = state.nodes.find(node => node._id === id);
             const mode = parent === null ? state.rootMode : parentNode.child_sort_mode;
-            const siblings = state.nodes.filter(value => value.parent_id === parent && value._id !== id).sort((a,b) => (mode === "manual" ? (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) : 0) || a.name.localeCompare(b.name));
+            const siblings = state.nodes.filter(value => value.parent_id === parent && value._id !== id).sort((a,b) => Number(b.is_pinned === true) - Number(a.is_pinned === true) || (mode === "manual" ? (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) : 0) || a.name.localeCompare(b.name));
             node.parent_id = parent; node.hierarchy_version++;
             if (post.placement.type !== "auto" || mode === "manual") {
               const index = post.placement.type === "before" ? siblings.findIndex(value => value._id === post.placement.collection_id) : siblings.length;
@@ -698,7 +712,7 @@ if (require.main === module) (async () => {
     await rows.page.click(".schematic-row__primary");
     await rows.page.waitForFunction(() => window.__copies.length === 1);
     await rows.page.waitForFunction(
-      () => !document.querySelector(".schematic-row__button--get")?.disabled,
+      () => document.querySelector(".schematic-row__primary")?.getAttribute("aria-disabled") === "false",
     );
     const rowBox = await (
       await rows.page.$(".schematic-row__primary")
@@ -744,7 +758,7 @@ if (require.main === module) (async () => {
     await rows.page.click(".schematic-row__primary");
     await rows.page.waitForFunction(() => window.__copies.length === 2);
     await rows.page.waitForFunction(
-      () => !document.querySelector(".schematic-row__button--get")?.disabled,
+      () => document.querySelector(".schematic-row__primary")?.getAttribute("aria-disabled") === "false",
     );
     await rows.page.click(".schematic-row__checkbox input");
     await count(rows.page, 1);

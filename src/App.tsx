@@ -130,6 +130,8 @@ function App() {
           <Route element={<AuthenticatedLayout />}>
             <Route path="/" element={<Library restore />} />
             <Route path="/library" element={<Library />} />
+            <Route path="/library/favorites" element={<Library view="favorites" />} />
+            <Route path="/library/frequently-used" element={<Library view="frequently-used" />} />
             <Route path="/library/collections/:id" element={<Library />} />
             <Route
               path="/collections"

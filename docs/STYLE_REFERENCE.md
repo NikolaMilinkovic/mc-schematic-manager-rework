@@ -2,33 +2,90 @@
 
 Audited: 2026-12-03. Reference for the application overhaul; update when an intentional shared style change is accepted. This records the existing design and reusable code. It does not authorize a theme redesign or a broad CSS refactor.
 
+## Guide structure and upkeep
+
+This file is the main style reference: shared direction, tokens, typography,
+CSS APIs, interactions, and links to implementation examples. Detailed component
+guides live in linked files:
+
+- [Modal style guide](styles/MODALS.md): dialog shells, colors, headers, fields,
+  buttons, close controls, and interaction states.
+
+The guide is maintained manually in the repository. It is not generated from
+CSS, and screenshots are review captures rather than an automatically updated
+component gallery. The theme and shared Sass modules implement the styles;
+`AppModal` implements the shared form/detail shell, while component-local Sass
+still implements some repeated recipes, including Upload/Manage shells.
+Documentation does not enforce visual consistency by itself.
+
+When an intentional shared style change is accepted, update its implementation
+and the relevant guide together. Keep cross-cutting rules here and detailed
+component recipes in linked guides; link to shared tokens instead of copying
+the color inventory. Record existing exceptions separately from recommended
+patterns. Refresh screenshots when needed to illustrate an accepted change.
+
+## Optimistic interactions
+
+Use optimistic updates for reversible organization actions: collection pinning,
+ordering and moves, plus schematic moves between collections. Apply the visible
+change immediately, then save it. Successful saves stay silent. On failure,
+restore the previous visible state and show one error popup. Keep unrelated
+memberships, filters, selection, and other accounts' state intact. If a network
+failure leaves the DB outcome unknown, restore local UI and require a reload or
+review before retrying; a local rollback does not prove the DB rolled back.
+
+Do not wait for a follow-up refresh before showing the change. Protect pending
+updates from stale reads, then reconcile counts and pagination with the server
+after a confirmed save. Keep explicit confirmation for destructive actions;
+optimistic organization does not make permanent deletion reversible.
+
 ## Reference priority
 
 Current accent candidate follows the user's green folder example for text and
 outline. All action surfaces match: neutral elevated surface at 55% opacity,
 65% on hover. Primary accents use green content and a muted green border that
 brightens on hover. There is no separate green-tinted or darker primary surface.
-Active Filters shares this recipe; its X uses the same neutral background and
-secondary hover border. Rules live in `src/global/buttons.scss`; explicit primary
+The inline filter clear X uses the neutral background and secondary hover border. Rules live in `src/global/buttons.scss`; explicit primary
 actions use `ui-button-template--accent`. The theme assigns default/filled actions
 the `app-button--accent` intent. Destructive states stay red.
 
 Secondary actions retain the liked Details/Upload/Manage recipe: light text/icons,
-dark elevated surface, neutral outline, slightly lighter gray hover. The inactive
-Filters button uses this treatment. Its clear X shares the secondary surface and stronger neutral border on hover. Back arrows use
+dark elevated surface, neutral outline, slightly lighter gray hover. The filter clear X shares the secondary surface and stronger neutral border on hover. Back arrows use
 `ui-icon-button-template--neutral`. Selected pagination keeps white numbers and a
 green outline. Navigation/sidebar item recipes, focus rings, disabled/loading
 feedback, and the compact collection hover glow remain in place.
 
-Current rendered candidates: [modal actions](previews/accent-buttons.png) and
-[Filters with clear action](previews/filter-buttons.png). Captured from an isolated
+Inline schematic filters now replace the Filters trigger/modal: search, tags, and
+collections share one aligned, label-free header row with 36px controls and 8px
+gaps. Selected pills scroll within the fields instead of increasing their height.
+On phones, search takes the first row; tags/collections and the clear X share the
+next row. Accessible names remain on all fields. A neutral X clears
+all filters and the search draft. It stays visible, grayed out and disabled when
+no filters are set. The
+filter tag picker omits its management link. List rows omit the redundant Get
+button; row click/keyboard copy remains. Touch card actions use a visible ⋯ button immediately
+left of the bottom-right 3D preview button. Both share the same 40px icon-button
+recipe, background, scale and hover states. The ⋯ opens the existing card context
+menu. Hide ⋯ for hover-capable fine pointers; keep it visible when any coarse
+pointer is available, including touch-capable PCs. Use input-capability media
+queries rather than OS or screen-width detection. Desktop right-click and
+keyboard menu access remain. Opening a card menu does not focus/highlight its
+first item; hover or explicit arrow-key navigation highlights the chosen item. Rows keep direct action buttons without an extra ⋯
+or context menu.
+
+Rendered reference: [modal actions](previews/accent-buttons.png). The older
+[Filters trigger capture](previews/filter-buttons.png) predates inline filters. Captured from an isolated
 browser with mocked data; CSS remains the source of truth.
 
 Manage uses Upload's header gradient, spacing, and border.
 Bulk schematic Delete/Remove uses `ActionConfirmModal`. Add/Move collection dialogs
 reuse Upload's modal shell, header, field classes, and shared action-button recipes;
 the destination dropdown uses the existing collection-picker styles.
-Collection detail editor sidebars omit the redundant back arrow beside the title;
+Collection Details, New Collection, collection editing, schematic editing,
+and the mobile navbar menu use centered `AppModal` dialogs. The Library
+collection tree retains its desktop sidebar and mobile navigation drawer. Move
+Collection shares the modal header gradient, field styles, and primary/secondary
+button recipes. Collection editors omit a redundant back arrow beside the title;
 main content navigation remains. Collection-empty panels use `--bg-surface` at
 65% opacity, matching the Library folder sidebar instead of a lighter elevated
 surface.
@@ -40,7 +97,7 @@ outline/surface; leaving restores its checkmark without changing membership.
 Studio Tags search sits below the optional creation form, full width inside the same panel; members retain
 search access. Hovering a tag delete button highlights only that button.
 
-Filters gets an adjacent, accessible X only while filters are active. Clearing also
+Filters keeps an accessible clear X, disabled while no filters are active. Clearing also
 resets an uncommitted search draft. The X shares the action-button background.
 Collection tiles above assets are compact (40px minimum height), with a folder
 icon/name and no heading or chevron. Collection tiles, cards, and rows use a small
@@ -52,7 +109,7 @@ hover glow: `0 2px 6px` at 8% accent opacity. Empty child-collection strips are 
 
 Use [BrowseSchematics](../src/pages/browse_schematics/BrowseSchematics.tsx), [schematic-row.scss](../src/pages/browse_schematics/components/schematic-row.scss), [schematic-card.scss](../src/pages/browse_schematics/components/schematic-card.scss), and [tags.scss](../src/pages/tags/tags.scss) as primary examples. Do not copy styles from `src/pages/profile/legacy/` or treat older hardcoded renderer colors as new design tokens.
 
-Phase 2 follows this direction in [Library.tsx](../src/pages/library/Library.tsx) and [library.scss](../src/pages/library/library.scss): same background, surfaces, border colors, side-panel dimensions/transitions, and card action mixins. Folder links add an accent outline/soft tint for the active location; breadcrumbs use existing text tokens. Embedded pages use available height, with collection metadata in the existing drawer. On phones, schematic rows wrap existing actions rather than clipping them. No new palette, font stack, or asset-card redesign was introduced.
+Phase 2 follows this direction in [Library.tsx](../src/pages/library/Library.tsx) and [library.scss](../src/pages/library/library.scss): same background, surfaces, border colors, side-panel dimensions/transitions, and card action mixins. Folder links add an accent outline/soft tint for the active location; breadcrumbs use existing text tokens. Embedded pages use available height, with collection metadata in a centered modal. On phones, schematic rows wrap existing actions rather than clipping them. No new palette, font stack, or asset-card redesign was introduced.
 
 ## Style sources and loading
 
@@ -164,8 +221,8 @@ target, 18px Tabler X, transparent base, neutral hover, and visible keyboard foc
 Mantine CloseButton defaults come from the theme; custom drawer/preview closes
 use the same class. Do not add local close-button borders/background skins.
 Sidebar collapse arrows and field-clear controls are different actions and keep
-their own styling. Add Collection shows an X when hosted as a closable drawer;
-its inline collapse arrow remains. Creation hints are omitted; drop/paste still work.
+their own styling. New Collection uses the modal header X and a form without
+sidebar collapse controls. Creation hints are omitted; drop/paste still work.
 
 Schematic list rows place their 3D preview icon in the right-hand action group,
 using the same button size/style as edit/download actions. Card view keeps its
@@ -251,8 +308,8 @@ Navbar bar height is 66px plus its bottom border. Existing pages subtract 66, 68
 
 | Existing breakpoint | Pattern |
 | --- | --- |
-| 980px | Main browse/collection controls become compact; desktop panels give way to drawers. |
-| 960px | Navbar desktop links/profile menu hide; burger/mobile drawer appears. |
+| 980px | Main browse/collection controls become compact; collection navigation uses its mobile drawer. Forms/details use modals at every width; filters stay inline. |
+| 960px | Navbar desktop links/profile menu hide; burger/mobile menu modal appears. |
 | 620–640px | Phone padding, title/toolbar wrapping, full-width content. |
 | 720px | Membership modal search/action rows stack. |
 | 860px | Profile columns stack. |
@@ -286,24 +343,25 @@ Paths are existing implementations, even where a reusable component currently li
 
 | Component | Source and intended reuse |
 | --- | --- |
+| `AppModal` | [Component](../src/components/appModal/AppModal.tsx), [styles](../src/components/appModal/app-modal.scss): shared centered form/detail shell, title, close control, field styles, and pending-write dismissal guard. See the [modal guide](styles/MODALS.md). |
 | `ActionConfirmModal` | [Component](../src/components/actionConfirmModal/ActionConfirmModal.tsx): shared destructive confirmation for schematic/collection/tag/member actions. Props: opened/close/confirm, title, description, confirm/cancel labels, loading, optional error. Centered warning icon, dark 96% surface, outlined cancel/destructive buttons. |
-| Library workspace | [Component](../src/pages/library/Library.tsx): folder navigation/breadcrumb shell around existing asset pages, themed creation/move dialogs, existing shared forms. For a confirmation launched from an editor drawer, `ActionConfirmModal` accepts optional `zIndex`; Collection Details uses 300 above the drawer's 200. Other callers retain their default stacking. |
+| Library workspace | [Component](../src/pages/library/Library.tsx): folder navigation/breadcrumb shell around existing asset pages, themed creation/move dialogs, existing shared forms. For a confirmation launched from an editor modal, `ActionConfirmModal` accepts optional `zIndex`; Collection Details uses 300 above the editor's 200. Other callers retain their default stacking. |
 | Collection search in library | [Component](../src/pages/library/LibraryFolderSearch.tsx): fixed search field above the scrolling folder/results navigation, using shared input/button styles. Existing collection name/tag search and pagination are preserved; matching rows include ancestor paths. |
 | `AuthenticatedPageBackground` | [Component](../src/components/authenticatedPageBackground/AuthenticatedPageBackground.tsx): shared image/overlay/glows and content wrapper for Tags, Upload, Profile. |
-| `Navbar` | [Component](../src/components/navbar/Navbar.tsx): shared navigation, profile menu, notifications, mobile drawer. Preserve existing menu/drawer structure when changing destinations. |
+| `Navbar` | [Component](../src/components/navbar/Navbar.tsx): shared navigation, profile menu, notifications, mobile menu modal. Preserve navigation behavior when changing destinations. |
 | `Loading` | [Component](../src/components/loading/Loading.tsx): centered Mantine oval loader; `role="status"`, polite live region, accessible label. Requires an appropriately sized parent. |
 | `InputInfoIcon` | [Component](../src/components/input_info_icon/InputInfoIcon.tsx): accessible help trigger + portal HoverCard; open/close delays 120/140ms. |
 | `SchematicCard` / `SchematicRow` | [Card](../src/pages/browse_schematics/components/SchematicCard.tsx), [row](../src/pages/browse_schematics/components/SchematicRow.tsx): permission-aware retrieval/edit/download/remove actions, preview callback, shared confirmation, collection-context removal. Reuse without changing Phase 3 card design prematurely. |
 | `CollectionCard` / `CollectionRow` | [Card](../src/pages/collections/components/card/CollectionCard.tsx), [row](../src/pages/collections/components/list/CollectionRow.tsx): collection navigation, edit/remove flow, shared card/action styles. |
 | `SchematicImage` | [Component](../src/components/schematicImage/SchematicImage.tsx): image URL refresh/error recovery, asynchronous decoding. Use with existing BlurHash/skeleton handling rather than a bare remote image where refresh matters. |
 | `SchematicCopySuccessIndicator` | [Component](../src/pages/browse_schematics/components/SchematicCopySuccessIndicator.tsx): existing animated retrieval feedback; not a generic success modal. |
-| `BrowseFilters` | [Component](../src/pages/browse_schematics/components/BrowseFilters.tsx): shared desktop collapsing panel/mobile drawer, search, controlled tags/collections, clear filters. |
+| `BrowseFilters` | [Component](../src/pages/browse_schematics/components/BrowseFilters.tsx): inline header filters on desktop/mobile: search, controlled tags/collections, and an always-visible clear X, disabled when no filters are set. Tag management link is hidden in filters. |
 | `TagsInput` | [Component](../src/pages/upload_schematics/components/tagsInput/TagsInput.tsx): controlled ID-based vocabulary selector, retry/errors, selected-pill states, owner management link. Do not substitute free-text entry. |
 | `CollectionsPicker` | [Component](../src/pages/upload_schematics/components/collectionsPicker/CollectionsPicker.tsx): existing controlled multi-collection selection; styled consistently with TagsInput. |
 | `FileInput` / `ImgInput` | [File](../src/pages/upload_schematics/components/fileInput/FileInput.tsx), [image](../src/pages/upload_schematics/components/imgInput/ImgInput.tsx): existing field labels, file icons, image preview/collapse UI. |
 | `CreateSchematicModal` | [Component](../src/pages/collections/components/collection_details/CreateSchematicModal.tsx): reusable upload modal, optional preselected collection, existing upload/error flow. |
-| `EditSchematic` | [Component](../src/pages/browse_schematics/components/EditSchematic.tsx): existing edit drawer and field/action patterns. |
-| `AddCollection` | [Component](../src/pages/collections/components/add_collection/AddCollection.tsx): shared creation form for desktop panel/mobile drawer; accepts success/collapse callbacks. Parent selection is not implemented yet. |
+| `EditSchematic` | [Component](../src/pages/browse_schematics/components/EditSchematic.tsx): schematic editor in `AppModal`, preserving field/action and save behavior. |
+| `AddCollection` | [Component](../src/pages/collections/components/add_collection/AddCollection.tsx): creation form hosted by `AddCollectionModal`; accepts success/submission callbacks and the target `parentId`. The launcher supplies the parent location. |
 | `ManageSchematicsModal` | [Component](../src/pages/collections/components/collection_details/ManageSchematicsModal.tsx): membership picker, search/pages, pending changes, save/retry behavior. Reuse its delta workflow. |
 | Renderer components | [Modal](../src/components/schematicRendererModal/SchematicRendererModal.tsx), [inline](../src/components/schematicRendererInline/SchematicRendererInline.tsx): existing binary preview/lifecycle flows. [SchematicPreview](../src/components/schematicPreview/SchematicPreview.tsx) is a separate implementation; do not assume identical behavior. |
 | Notifications | [Bell](../src/components/notifications/NotificationsBell.tsx), [dropdown](../src/components/notifications/NotificationsDropdown.tsx): existing navigation widgets; current notification data is sample data. |

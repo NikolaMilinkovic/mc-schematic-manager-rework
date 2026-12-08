@@ -18,6 +18,7 @@ import {
   useLibraryStore,
 } from "../../../store/library_store";
 import { useUserStore } from "../../../store/user_store";
+import { personalAssetLocked, useSchematicPersonalStore } from "../../../store/schematic_personal_store";
 import { SCHEMATIC_DRAG_TYPE, SchematicDragContext, type SchematicDrag } from "../../library/schematicDragContext";
 import {
   addSelectionPage,
@@ -37,6 +38,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
   const dragContext = useContext(SchematicDragContext);
   const endDrag = dragContext?.end;
   const actor = useUserStore((state) => state.activeUser);
+  const sessionEpoch = useUserStore((state) => state.sessionEpoch);
   const epoch = useLibraryStore((state) => state.accountEpoch);
   const studio = useLibraryStore((state) => state.studioId);
   const [studioIdentity, setStudioIdentity] = useState({
@@ -58,6 +60,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
     actor?.role,
     actor?.parent_user_id,
     epoch,
+    sessionEpoch,
     studioIdentity.version,
     scope,
   ]);
@@ -66,6 +69,15 @@ export function useSchematicSelection(scope: string, draftPending = false) {
     setState(emptySelection(fullScope, state.generation + 1));
   else if (draftPending && state.dialog) setState({ ...state, dialog: null });
   const live = useRef({ state, draftPending, mounted: true });
+  useEffect(() => useSchematicPersonalStore.subscribe((next, previous) => {
+    if (next.unavailable === previous.unavailable || !next.unavailable.length) return;
+    setState((current) => {
+      const items = new Map(current.items);
+      for (const id of next.unavailable) items.delete(id);
+      if (items.size === current.items.size) return current;
+      return { ...current, items, active: items.size > 0, dialog: null, generation: current.generation + (current.busy ? 0 : 1) };
+    });
+  }), []);
   const request = useRef<symbol | null>(null);
   const download = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
@@ -85,6 +97,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
   useLayoutEffect(() => () => endDrag?.(), [endDrag, fullScope]);
 
   const select = useCallback((item: SelectedSchematic, toggle = false) => {
+    if (personalAssetLocked(item._id)) return;
     const current = live.current;
     if (
       current.draftPending ||
@@ -136,6 +149,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
     });
   }, []);
   const selectPage = useCallback((items: SelectedSchematic[]) => {
+    items = items.filter((item) => !personalAssetLocked(item._id));
     if (!items.length) return;
     const current = live.current;
     if (
@@ -161,6 +175,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
   const open = useCallback(
     (action: BulkAction, sourceId?: string, sourceName?: string, item?: SelectedSchematic) => {
       const current = live.current;
+      if ((item ? [item._id] : [...current.state.items.keys()]).some(personalAssetLocked)) return;
       if (
         (!current.state.items.size && !item) ||
         current.state.busy ||
@@ -195,6 +210,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
   );
 
   async function execute(dialog: SelectionDialog, destinationId?: string, fromDrop = false) {
+    const silentSuccess = fromDrop || dialog.action === "move";
     if (
       request.current ||
       !(fromDrop
@@ -214,7 +230,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
       sameAccount() &&
       live.current.state.scope === dialog.scope &&
       live.current.state.generation === dialog.generation;
-    setState((previous) => ({ ...previous, busy: true }));
+    setState((previous) => ({ ...previous, busy: true, ...(dialog.action === "move" ? { dialog: null } : {}) }));
     try {
       const result = await runSchematicBulkAction(dialog, destinationId);
       if (isCurrent()) {
@@ -232,10 +248,10 @@ export function useSchematicSelection(scope: string, draftPending = false) {
           };
         });
       }
-      const refreshed = sameAccount()
+      const refreshed = sameAccount() && (dialog.action !== "move" || result.outcome === "committed")
         ? await refreshSchematicWorkspace(account)
         : false;
-      if (isCurrent()) {
+      if (isCurrent() && (!silentSuccess || result.outcome !== "committed")) {
         const message =
           result.outcome === "committed"
             ? !refreshed
@@ -274,6 +290,7 @@ export function useSchematicSelection(scope: string, draftPending = false) {
       return;
     }
     const snapshot = frozenDragSelection(current.state, schematicId, sourceCollectionId);
+    if (snapshot.ids.some(personalAssetLocked)) { event.preventDefault(); return; }
     const account = libraryAccountKey();
     const epochAtStart = useLibraryStore.getState().accountEpoch;
     const pathname = window.location.pathname;

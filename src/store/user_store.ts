@@ -10,6 +10,7 @@ export type ActiveUser = Record<string, unknown>;
 
 type UserState = {
   activeUser: ActiveUser | null;
+  sessionEpoch: number;
   setActiveUser: (user: ActiveUser | null) => void;
   handleSetActiveUser: (user: ActiveUser | null) => void;
   clearActiveUser: () => void;
@@ -62,13 +63,16 @@ export const useUserStore = create<UserState>()(
   persist(
     (set) => ({
       activeUser: getLegacyActiveUser(),
+      sessionEpoch: 0,
       setActiveUser: (user) => {
         syncLegacyStorage(user);
         if (!user) {
           clearAuthTokenCookie();
         }
 
-        set({ activeUser: user });
+        set((state) => ({ activeUser: user, sessionEpoch: state.sessionEpoch +
+          (JSON.stringify([state.activeUser?._id, state.activeUser?.role, state.activeUser?.parent_user_id]) !==
+           JSON.stringify([user?._id, user?.role, user?.parent_user_id]) ? 1 : 0) }));
       },
       handleSetActiveUser: (user) => {
         syncLegacyStorage(user);
@@ -76,12 +80,12 @@ export const useUserStore = create<UserState>()(
           clearAuthTokenCookie();
         }
 
-        set({ activeUser: user });
+        set((state) => ({ activeUser: user, sessionEpoch: state.sessionEpoch + 1 }));
       },
       clearActiveUser: () => {
         syncLegacyStorage(null);
         clearAuthTokenCookie();
-        set({ activeUser: null });
+        set((state) => ({ activeUser: null, sessionEpoch: state.sessionEpoch + 1 }));
       },
     }),
     {

@@ -1,48 +1,4 @@
 .edit-schematic {
-  &__content {
-    border-left: 1px solid var(--border-default);
-    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
-    box-shadow: -16px 0 34px color-mix(in srgb, var(--black) 34%, transparent);
-  }
-
-  &__header {
-    align-items: center;
-    gap: 10px;
-    padding: 16px 16px 12px;
-    border-bottom: 1px solid var(--border-subtle);
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--bg-elevated) 92%, transparent),
-      color-mix(in srgb, var(--bg-surface) 88%, transparent)
-    );
-  }
-
-  &__title-slot {
-    flex: 1;
-    min-width: 0;
-  }
-
-  &__title-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  &__title {
-    color: var(--text-primary);
-    line-height: 1.1;
-    margin: 0;
-  }
-
-  &__subtitle {
-    color: var(--text-secondary);
-  }
-
-  &__body {
-    padding-top: 0.9rem;
-  }
-
   &__fields {
     min-width: 0;
   }
@@ -56,21 +12,6 @@
 
   &__collections-loading-text {
     color: var(--text-secondary);
-  }
-
-  &__field-label {
-    color: var(--text-secondary);
-  }
-
-  &__field-input {
-    border-color: var(--border-default);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-
-    &:focus,
-    &:focus-within {
-      border-color: var(--border-focus);
-    }
   }
 
   &__current-image-wrap {

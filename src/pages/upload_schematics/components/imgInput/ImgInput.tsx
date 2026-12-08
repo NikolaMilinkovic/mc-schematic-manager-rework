@@ -8,6 +8,7 @@ type ImgInputProps = {
   onChange: (file: File | null) => void;
   label?: string;
   placeholder?: string;
+  clearLabel?: string;
 };
 
 function ImgInput({
@@ -15,6 +16,7 @@ function ImgInput({
   onChange,
   label = "Preview image",
   placeholder = "Click to upload image",
+  clearLabel,
 }: ImgInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
@@ -99,6 +101,19 @@ function ImgInput({
               className={`img-input__chevron${previewOpen ? " img-input__chevron--open" : ""}`}
             />
           </button>
+
+          {clearLabel && (
+            <button
+              type="button"
+              className="img-input__toggle"
+              onClick={() => {
+                if (inputRef.current) inputRef.current.value = "";
+                onChange(null);
+              }}
+            >
+              {clearLabel}
+            </button>
+          )}
 
           <Collapse expanded={previewOpen}>
             <div className="img-input__preview">

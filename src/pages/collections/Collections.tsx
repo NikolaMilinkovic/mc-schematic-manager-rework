@@ -3,13 +3,12 @@ import {
   ActionIcon,
   Button,
   Card,
-  Drawer,
   Group,
   Pagination,
   Text,
   TextInput,
 } from "@mantine/core";
-import { useDisclosure, useMediaQuery } from "@mantine/hooks";
+import { useDisclosure } from "@mantine/hooks";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -17,11 +16,10 @@ import {
   IconLayoutRows,
   IconPlus,
   IconSearch,
-  IconX,
 } from "@tabler/icons-react";
 import CollectionCard from "./components/card/CollectionCard";
 import CollectionRow from "./components/list/CollectionRow";
-import AddCollection from "./components/add_collection/AddCollection";
+import AddCollectionModal from "./components/add_collection/AddCollectionModal";
 import "./collections.scss";
 import { useCollectionsStore } from "../../store/collections_store";
 import Loading from "../../components/loading/Loading";
@@ -46,8 +44,7 @@ const Collections: React.FC = () => {
     const saved = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY);
     return saved === "rows" ? "rows" : "cards";
   });
-  const isCompactLayout = useMediaQuery("(max-width: 980px)");
-  const [isAddDrawerOpened, { open: openAddDrawer, close: closeAddDrawer }] =
+  const [isAddModalOpened, { open: openAddModal, close: closeAddModal }] =
     useDisclosure(false);
 
   const totalPages = Math.max(
@@ -73,17 +70,9 @@ const Collections: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [draftSearch, searchTerm, setCollectionsPage]);
 
-  useEffect(() => {
-    if (!isCompactLayout) {
-      closeAddDrawer();
-    }
-  }, [closeAddDrawer, isCompactLayout]);
-
   function handleAddCollectionSuccess() {
     void fetchCollections({ page: 1, search: searchTerm });
-    if (isCompactLayout) {
-      closeAddDrawer();
-    }
+    closeAddModal();
   }
 
   return (
@@ -91,12 +80,6 @@ const Collections: React.FC = () => {
       <div className="collections-page__background" />
       <main className="collections-page__content">
         <div className="collections-page__layout">
-          {!isCompactLayout && (
-            <Card className="collections-page__sidebar-card" radius="sm" p="md">
-              <AddCollection onSuccess={handleAddCollectionSuccess} />
-            </Card>
-          )}
-
           <Card
             className="collections-page__collections-card"
             radius="sm"
@@ -121,17 +104,15 @@ const Collections: React.FC = () => {
                         "collections-page__search-input ui-input-template ui-input-template--transparent ",
                     }}
                   />
-                  {isCompactLayout && (
-                    <Button
-                      variant="subtle"
-                      radius="xs"
-                      leftSection={<IconPlus size={16} />}
-                      onClick={openAddDrawer}
-                      className="ui-button-template ui-button-template--surface collections-page__add-toggle"
-                    >
-                      Add
-                    </Button>
-                  )}
+                  <Button
+                    variant="subtle"
+                    radius="xs"
+                    leftSection={<IconPlus size={16} />}
+                    onClick={openAddModal}
+                    className="ui-button-template ui-button-template--surface collections-page__add-toggle"
+                  >
+                    Add
+                  </Button>
                 </div>
 
                 <Group
@@ -256,38 +237,11 @@ const Collections: React.FC = () => {
         </div>
       </main>
 
-      <Drawer
-        opened={isAddDrawerOpened}
-        onClose={closeAddDrawer}
-        position="left"
-        size={300}
-        withCloseButton={false}
-        classNames={{
-          content: "collections-page__drawer",
-          body: "collections-page__drawer-body",
-        }}
-      >
-        <div className="collections-page__drawer-header">
-          <Text className="collections-page__drawer-title">Add Collection</Text>
-          <ActionIcon
-            variant="subtle"
-            radius="xs"
-            onClick={closeAddDrawer}
-            className="collections-page__drawer-close ui-close-button"
-          >
-            <IconX size={16} />
-          </ActionIcon>
-        </div>
-
-        <div className="collections-page__drawer-content">
-          <Card className="collections-page__drawer-panel" radius="sm" p="md">
-            <AddCollection
-              onSuccess={handleAddCollectionSuccess}
-              onCollapse={closeAddDrawer}
-            />
-          </Card>
-        </div>
-      </Drawer>
+      <AddCollectionModal
+        opened={isAddModalOpened}
+        onClose={closeAddModal}
+        onSuccess={handleAddCollectionSuccess}
+      />
     </section>
   );
 };

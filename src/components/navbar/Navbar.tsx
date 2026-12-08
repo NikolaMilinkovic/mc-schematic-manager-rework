@@ -1,11 +1,12 @@
 import { startTransition, useState } from "react";
-import { ActionIcon, Burger, Button, Drawer, Menu } from "@mantine/core";
+import { ActionIcon, Burger, Button, Menu } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconUser } from "@tabler/icons-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { requestLogout } from "../../lib/auth.ts";
 import { useUserStore } from "../../store/user_store";
 import NotificationsBell from "../notifications/NotificationsBell";
+import AppModal from "../appModal/AppModal";
 import {
   NotificationsDropdown,
   type NotificationItem,
@@ -209,19 +210,14 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
         </div>
       </div>
 
-      <Drawer
+      <AppModal
         opened={opened}
         onClose={close}
-        position="right"
-        withCloseButton={false}
-        classNames={{
-          content: "navbar-modern__drawer",
-          body: "navbar-modern__drawer-body-wrap",
-        }}
+        title="Menu"
       >
-        <div className="navbar-modern__drawer-body">
+        <div className="navbar-modern__modal-body">
           <nav
-            className="navbar-modern__drawer-nav"
+            className="navbar-modern__modal-nav"
             aria-label="Mobile navigation"
           >
             {items.map((item) => (
@@ -229,7 +225,7 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
                 key={`mobile-${item.to}`}
                 type="button"
                 onClick={() => handleNavigate(item.to)}
-                className={`navbar-modern__drawer-link${isActive(item.to) ? " navbar-modern__drawer-link--active" : ""}`}
+                className={`navbar-modern__modal-link${isActive(item.to) ? " navbar-modern__modal-link--active" : ""}`}
               >
                 {item.label}
               </button>
@@ -237,28 +233,28 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
           </nav>
 
           <Button
-            className="navbar-modern__drawer-link"
+            className="navbar-modern__modal-link"
             variant="subtle"
             onClick={() => handleNavigate("/profile/me")}
           >
             Profile
           </Button>
           <Button
-            className="navbar-modern__drawer-link"
+            className="navbar-modern__modal-link"
             variant="subtle"
             onClick={() => handleNavigate("/settings/tags")}
           >
             Studio tags
           </Button>
           <Button
-            className="navbar-modern__drawer-logout"
+            className="navbar-modern__modal-logout"
             variant="subtle"
             onClick={handleLogout}
           >
             Logout
           </Button>
         </div>
-      </Drawer>
+      </AppModal>
     </header>
   );
 }

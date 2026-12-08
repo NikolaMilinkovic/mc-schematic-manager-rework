@@ -1,5 +1,3 @@
-@use "../../global/side-panel.scss" as side-panel;
-
 .collections-page {
   --page-gap: 18px;
   position: relative;
@@ -41,24 +39,12 @@
   }
 
   &__layout {
-    @include side-panel.side-panel-resize(grid-template-columns);
     height: 100%;
     display: grid;
-    grid-template-columns: side-panel.$side-panel-width minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     align-items: stretch;
     padding: var(--page-gap);
-
-    &:has(> .collections-page__sidebar-card [data-collapsed="true"]) {
-      grid-template-columns: side-panel.$side-panel-collapsed-width minmax(0, 1fr);
-    }
-  }
-
-  &__sidebar-card {
-    @include side-panel.side-panel-shell($surface-opacity: 65%);
-    height: 100%;
-
-    min-width: 0;
   }
 
   &__collections-card {
@@ -66,13 +52,6 @@
     background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
     box-shadow: 0 18px 40px color-mix(in srgb, var(--black) 12%, transparent);
     height: 100%;
-  }
-
-  &__sidebar-card {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    overflow-x: hidden;
   }
 
   &__collections-card {
@@ -178,46 +157,6 @@
     flex-shrink: 0;
   }
 
-  &__drawer {
-    background: var(--bg-surface);
-    border-right: 1px solid var(--border-subtle);
-  }
-
-  &__drawer-body {
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  &__drawer-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 2px;
-  }
-
-  &__drawer-title {
-    color: var(--highlight);
-    font-size: 0.95rem;
-    font-weight: 700;
-  }
-
-  &__drawer-content {
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-
-    .add-collection-panel__form {
-      width: 100%;
-    }
-  }
-
-  &__drawer-panel {
-    border: 1px solid var(--border-subtle);
-    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
-  }
-
   &__collections-body {
     flex: 1;
     min-height: 0;
@@ -279,10 +218,6 @@
       min-height: 0;
       gap: 10px;
       padding: 12px;
-    }
-
-    &__sidebar-card {
-      height: auto;
     }
 
     &__collections-card {
@@ -407,8 +342,5 @@
       --ai-size: 32px;
     }
 
-    &__drawer-body {
-      padding: 10px;
-    }
   }
 }

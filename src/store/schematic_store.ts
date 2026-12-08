@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import customFetch from "../lib/custom_fetch";
+import { schematicMembershipWrites } from "../lib/schematicMembershipWrites";
 import { useUserStore } from "./user_store";
+import { useSchematicPersonalStore, capturePersonalRead, personalReadCurrent, personalReadScopeCurrent } from "./schematic_personal_store";
+
+export type SchematicView = "library" | "favorites" | "frequently-used";
 
 export type SchematicImage = {
   key: string;
@@ -26,9 +30,17 @@ export type Schematic = {
   last_updated?: string;
   image?: SchematicImage;
   blur_hash?: SchematicBlurHash;
+  is_favorite?: boolean;
+  favorited_at?: string | null;
+  retrieval_count?: number;
+  last_retrieved_at?: string | null;
+  personal_revision?: number;
 };
 
 type SchematicsState = {
+  view: SchematicView;
+  active: boolean;
+  setView: (view: SchematicView) => void;
   schematics: Schematic[];
   searchTerm: string;
   selectedTags: string[];
@@ -38,7 +50,7 @@ type SchematicsState = {
   currentPage: number;
   pageSize: number;
   totalCount: number;
-  fetchSchematics: (page?: number) => Promise<boolean>;
+  fetchSchematics: (page?: number, preserveOrder?: boolean) => Promise<boolean>;
   setSearchTerm: (term: string) => void;
   setSelectedTags: (tags: string[]) => void;
   setSelectedCollectionIds: (collectionIds: string[]) => void;
@@ -65,11 +77,31 @@ type SchematicsState = {
 type SchematicsPageResponse = {
   schematics: Schematic[];
   totalCount: number;
+  page?: number;
 };
 
 let latestSchematicRequest = 0;
+let personalRefetch = false;
+let refreshScheduled = false;
+let requestedPage = 1;
+function queuePersonalRefetch() {
+  if (refreshScheduled) return;
+  refreshScheduled = true;
+  queueMicrotask(() => {
+    refreshScheduled = false;
+    if (!personalRefetch || useSchematicPersonalStore.getState().pending.size || !useSchematicsStore.getState().active) return;
+    personalRefetch = false;
+    void useSchematicsStore.getState().fetchSchematics(requestedPage);
+  });
+}
 
 export const useSchematicsStore = create<SchematicsState>((set, get) => ({
+  view: "library",
+  active: false,
+  setView: (view) => {
+    if (view !== get().view) { latestSchematicRequest++; set({ view, schematics: [], totalCount: 0, currentPage: 1 }); }
+    set({ active: true });
+  },
   schematics: [],
   searchTerm: "",
   selectedTags: [],
@@ -79,16 +111,32 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
   currentPage: 1,
   pageSize: 100,
   totalCount: 0,
-  fetchSchematics: async (page) => {
+  fetchSchematics: async (page, preserveOrder = false) => {
+    const actor = useUserStore.getState().activeUser;
+    if (schematicMembershipWrites.pending) await schematicMembershipWrites.wait();
+    if (actor !== useUserStore.getState().activeUser) return false;
+    const membershipRevision = schematicMembershipWrites.revision;
+    const personalRead = capturePersonalRead();
+    personalRefetch = false;
     const requestId = ++latestSchematicRequest;
+    const current = () => {
+      if (requestId !== latestSchematicRequest || membershipRevision !== schematicMembershipWrites.revision) return false;
+      if (personalReadCurrent(personalRead)) return true;
+      if (personalReadScopeCurrent(personalRead)) { personalRefetch = true; queuePersonalRefetch(); }
+      return false;
+    };
     const {
       searchTerm,
       selectedTags,
       selectedCollectionIds,
       pageSize,
       currentPage,
+      view,
     } = get();
     let targetPage = page ?? currentPage;
+    requestedPage = targetPage;
+    const retained = preserveOrder && view === "frequently-used" ? get().schematics : null;
+    const previousCount = get().totalCount;
 
     set({ isLoading: true, error: null });
 
@@ -97,6 +145,11 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         page: String(targetPage),
         pageSize: String(pageSize),
       });
+      if (view !== "library") params.set("view", view);
+      if (retained?.length) {
+        params.set("ids", retained.map((item) => item._id).join(","));
+        params.set("page", "1");
+      }
 
       if (searchTerm.trim()) {
         params.set("search", searchTerm.trim());
@@ -115,20 +168,21 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         "GET",
       );
 
-      if (requestId !== latestSchematicRequest) return false;
+      if (!current()) return false;
+      if (!retained?.length && response.data?.page !== undefined) targetPage = response.data.page;
 
       const lastPage = Math.max(
         1,
         Math.ceil((response.data?.totalCount ?? 0) / pageSize),
       );
-      if (response.status < 400 && targetPage > lastPage) {
+      if (!retained?.length && response.status < 400 && targetPage > lastPage) {
         targetPage = lastPage;
         params.set("page", String(targetPage));
         response = await customFetch<SchematicsPageResponse>(
           `/schematics?${params.toString()}`,
           "GET",
         );
-        if (requestId !== latestSchematicRequest) return false;
+        if (!current()) return false;
       }
 
       if (response.status >= 400) {
@@ -140,20 +194,27 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         return false;
       }
 
-      const fetchedSchematics = Array.isArray(response.data?.schematics)
+      let fetchedSchematics = Array.isArray(response.data?.schematics)
         ? response.data.schematics
         : [];
+      if (retained?.length) {
+        const matching = new Map(fetchedSchematics.map((item) => [item._id, item]));
+        fetchedSchematics = retained.flatMap((item) => matching.has(item._id) ? [matching.get(item._id)!] : []);
+        if (!fetchedSchematics.length) return await get().fetchSchematics(targetPage);
+      }
+      useSchematicPersonalStore.getState().merge(fetchedSchematics, true);
+      requestedPage = targetPage;
 
       set({
         schematics: fetchedSchematics,
-        totalCount: response.data?.totalCount ?? 0,
+        totalCount: retained?.length ? Math.max(fetchedSchematics.length, previousCount - retained.length + fetchedSchematics.length) : response.data?.totalCount ?? 0,
         currentPage: targetPage,
         isLoading: false,
         error: null,
       });
       return true;
     } catch {
-      if (requestId !== latestSchematicRequest) return false;
+      if (!current()) return false;
       set({
         schematics: [],
         isLoading: false,
@@ -198,6 +259,23 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
     void get().fetchSchematics(page);
   },
 }));
+
+useSchematicPersonalStore.subscribe((state, previous) => {
+  if (state.scope !== previous.scope) {
+    latestSchematicRequest++; personalRefetch = false;
+    useSchematicsStore.setState({ schematics: [], totalCount: 0, currentPage: 1, searchTerm: "", selectedTags: [], selectedCollectionIds: [], isLoading: false, error: null });
+    return;
+  }
+  const listing = useSchematicsStore.getState();
+  if (state.unavailable !== previous.unavailable) {
+    for (const id of state.unavailable) if (listing.schematics.some((item) => item._id === id)) useSchematicsStore.getState().removeSchematicLocal(id);
+  }
+  if (state.favoriteVersion !== previous.favoriteVersion && listing.view === "favorites") {
+    if (state.lastFavorite && !state.lastFavorite.favorite && listing.schematics.some((item) => item._id === state.lastFavorite!.id)) listing.removeSchematicLocal(state.lastFavorite.id);
+    if (listing.active) personalRefetch = true;
+  }
+  if (!state.pending.size) queuePersonalRefetch();
+});
 
 useUserStore.subscribe((state, previous) => {
   const key = (user: typeof state.activeUser) =>

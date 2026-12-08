@@ -3,6 +3,7 @@ import customFetch from "../lib/custom_fetch";
 import { useUserStore } from "./user_store";
 import {
   parseLibraryTree,
+  collectionChildren,
   type LibraryNode,
   type Placement,
   type SortMode,
@@ -11,7 +12,6 @@ import {
 type MoveResult = {
   success: boolean;
   message: string;
-  refreshFailed?: boolean;
 };
 type LibraryState = {
   nodes: LibraryNode[];
@@ -32,9 +32,11 @@ type LibraryState = {
   ) => Promise<MoveResult>;
   placeCollection: (node: LibraryNode, parentId: string | null, placement: Placement, version?: number) => Promise<MoveResult>;
   resetOrder: (parentId: string | null, version?: number) => Promise<MoveResult>;
+  setPinned: (node: LibraryNode, pinned: boolean, version?: number) => Promise<MoveResult>;
 };
 
 let requestVersion = 0;
+let pendingLayout: { done: Promise<void>; finish: () => void } | null = null;
 export function libraryAccountKey(): string | null {
   const user = useUserStore.getState().activeUser;
   return user
@@ -58,6 +60,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const account = libraryAccountKey();
     if (!account) return false;
     const epoch = get().accountEpoch;
+    // Reads requested during a write must see its final state, never replace
+    // the optimistic tree with a snapshot taken before the write commits.
+    while (pendingLayout) {
+      await pendingLayout.done;
+      if (account !== libraryAccountKey() || epoch !== get().accountEpoch) return false;
+    }
+    if (account !== libraryAccountKey() || epoch !== get().accountEpoch) return false;
     const version = ++requestVersion;
     const isCurrent = () =>
       account === libraryAccountKey() &&
@@ -101,98 +110,132 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return false;
     }
   },
-  moveCollection: async (node, parentId) => {
-    const account = libraryAccountKey();
-    const epoch = get().accountEpoch;
-    const isCurrent = () =>
-      account === libraryAccountKey() && epoch === get().accountEpoch;
-    if (!account || get().isMoving)
-      return {
-        success: false,
-        message: "A collection move is already in progress.",
-      };
-    set({ isMoving: true });
-    try {
-      const response = await customFetch<{
-        message?: string;
-        collection?: LibraryNode;
-      }>(
+  moveCollection: (node, parentId) => get().supportsOrdering
+    ? get().placeCollection(node, parentId, { type: "auto" })
+    : saveLayout(
         `/collections/${node._id}/parent`,
-        "PATCH",
-        JSON.stringify({
-          parent_id: parentId,
-          version: node.hierarchy_version,
-        }),
-        { "Content-Type": "application/json" },
-      );
-      if (!isCurrent())
-        return {
-          success: false,
-          message: "Account changed. Reload the library.",
-        };
-      if (response.status >= 400) {
-        await get().fetchTree();
-        return {
-          success: false,
-          message: response.data?.message || "Could not move collection.",
-        };
-      }
-      // A confirmed move stays successful if its subsequent read fails.
-      const refreshed = await get().fetchTree();
-      if (!isCurrent())
-        return {
-          success: false,
-          message: "Account changed. Reload the library.",
-        };
-      return {
-        success: true,
-        refreshFailed: !refreshed,
-        message: refreshed
-          ? "Collection moved."
-          : "Collection moved; reload to refresh the library.",
-      };
-    } catch {
-      return {
-        success: false,
-        message:
-          "Move outcome could not be confirmed. Reload the tree before retrying.",
-      };
-    } finally {
-      if (isCurrent()) set({ isMoving: false });
-    }
-  },
+        { parent_id: parentId, version: node.hierarchy_version },
+        (state) => previewPlacement(state, node._id, parentId, { type: "auto" }),
+        false,
+      ),
   placeCollection: (node, parentId, placement, version) => saveLayout(
     `/collections/${node._id}/placement`,
     { parent_id: parentId, placement, layout_version: version ?? get().layoutVersion },
+    (state) => previewPlacement(state, node._id, parentId, placement),
   ),
   resetOrder: (parentId, version) => saveLayout("/collections/order", {
     parent_id: parentId, mode: "alphabetical", layout_version: version ?? get().layoutVersion,
-  }),
+  }, (state) => ({
+    nodes: state.nodes.map((node) => {
+      const next = { ...node };
+      if (node.parent_id === parentId) delete next.sort_order;
+      if (node._id === parentId) next.child_sort_mode = "alphabetical";
+      return next;
+    }),
+    rootSortMode: parentId === null ? "alphabetical" : state.rootSortMode,
+  })),
+  setPinned: (node, pinned, version) => saveLayout(`/collections/${node._id}/pin`, {
+    is_pinned: pinned, layout_version: version ?? get().layoutVersion,
+  }, (state) => ({
+    nodes: state.nodes.map((item) => item._id === node._id ? { ...item, is_pinned: pinned } : item),
+    rootSortMode: state.rootSortMode,
+  })),
 }));
 
-async function saveLayout(path: string, payload: object): Promise<MoveResult> {
+type CollectionLayout = Pick<LibraryState, "nodes" | "rootSortMode">;
+
+function previewPlacement(state: LibraryState, id: string, parent: string | null, placement: Placement): CollectionLayout {
+  const node = state.nodes.find((item) => item._id === id);
+  if (!node || (parent !== null && !state.nodes.some((item) => item._id === parent)))
+    throw new Error("Collection is unavailable. Reload the tree.");
+  const sameParent = node.parent_id === parent;
+  if (sameParent && placement.type === "auto") return state;
+  const mode = (parentId: string | null) => parentId === null
+    ? state.rootSortMode : state.nodes.find((item) => item._id === parentId)?.child_sort_mode;
+  const previous = collectionChildren(state.nodes, parent, state.rootSortMode);
+  const destination = previous.filter((item) => item._id !== id);
+  const index = placement.type === "before"
+    ? destination.findIndex((item) => item._id === placement.collection_id) : destination.length;
+  if (index < 0) throw new Error("The placement target is unavailable. Reload the tree.");
+  destination.splice(index, 0, node);
+  if (placement.type !== "auto" && destination.some((item, i) =>
+    i > 0 && item.is_pinned === true && destination[i - 1].is_pinned !== true,
+  )) throw new Error("Pinned collections must stay above unpinned collections.");
+  if (sameParent && destination.every((item, i) => item._id === previous[i]?._id)) return state;
+  const manual = placement.type !== "auto" || mode(parent) === "manual";
+  const ranks = new Map<string, number>();
+  if (manual) destination.forEach((item, i) => ranks.set(item._id, i));
+  if (!sameParent && mode(node.parent_id) === "manual")
+    collectionChildren(state.nodes, node.parent_id, state.rootSortMode)
+      .filter((item) => item._id !== id).forEach((item, i) => ranks.set(item._id, i));
+  return {
+    nodes: state.nodes.map((item) => {
+      const next = { ...item };
+      if (item._id === id) {
+        next.parent_id = parent;
+        if (!sameParent) next.hierarchy_version++;
+        if (!manual) delete next.sort_order;
+      }
+      if (ranks.has(item._id)) next.sort_order = ranks.get(item._id);
+      if (manual && item._id === parent) next.child_sort_mode = "manual";
+      return next;
+    }),
+    rootSortMode: manual && parent === null ? "manual" : state.rootSortMode,
+  };
+}
+
+async function saveLayout(
+  path: string,
+  payload: object,
+  preview: (state: LibraryState) => CollectionLayout,
+  requireOrdering = true,
+): Promise<MoveResult> {
   const initial = useLibraryStore.getState();
   const account = libraryAccountKey();
   const current = () => account === libraryAccountKey() && initial.accountEpoch === useLibraryStore.getState().accountEpoch;
-  if (!account || initial.isMoving || initial.isLoading || initial.error || initial.placementUncertain || !initial.supportsOrdering)
+  if (!account || !initial.hasLoaded || initial.isMoving || initial.isLoading || initial.error || initial.placementUncertain || (requireOrdering && !initial.supportsOrdering))
     return { success: false, message: "Reload the collection tree before organizing collections." };
-  useLibraryStore.setState({ isMoving: true });
+  let optimistic: CollectionLayout;
+  try {
+    optimistic = preview(initial);
+    parseLibraryTree({ studio_id: initial.studioId, collections: optimistic.nodes });
+  } catch (error) {
+    return { success: false, message: error instanceof Error ? error.message : "Invalid collection placement." };
+  }
+  let finish = () => {};
+  const done = new Promise<void>((resolve) => { finish = resolve; });
+  const pending = { done, finish };
+  pendingLayout = pending;
+  requestVersion++;
+  useLibraryStore.setState({ nodes: optimistic.nodes, rootSortMode: optimistic.rootSortMode, isMoving: true });
+  const rollback = (uncertain: boolean) => {
+    if (current()) useLibraryStore.setState({ nodes: initial.nodes, rootSortMode: initial.rootSortMode, placementUncertain: uncertain });
+  };
   try {
     const response = await customFetch<{ message?: string; layout_version?: number }>(path, "PATCH", JSON.stringify(payload), { "Content-Type": "application/json" });
     if (!current()) return { success: false, message: "Account changed. Reload the library." };
-    if (response.status >= 500 || (response.status < 400 && !Number.isSafeInteger(response.data?.layout_version))) {
-      useLibraryStore.setState({ placementUncertain: true });
-      return { success: false, message: "Move result is uncertain. Reload the tree and review before retrying." };
+    if (response.status >= 500 || (response.status < 400 && requireOrdering &&
+      (!Number.isSafeInteger(response.data?.layout_version) || response.data.layout_version! < initial.layoutVersion))) {
+      rollback(true);
+      return { success: false, message: "Could not confirm collection order. Reload the tree and review before retrying." };
     }
-    const refreshed = await useLibraryStore.getState().fetchTree();
-    if (!current()) return { success: false, message: "Account changed. Reload the library." };
-    if (response.status >= 400) return { success: false, message: response.data?.message || "Collection order changed. Reload and try again." };
-    return { success: true, refreshFailed: !refreshed, message: refreshed ? response.data?.message || "Collection order saved." : "Saved; reload to refresh collection order." };
+    if (response.status >= 400) {
+      rollback(response.status === 409);
+      const message = response.data?.message?.trim();
+      return { success: false, message: response.status === 404 && (!message || /^not found$/i.test(message))
+        ? "This collection action is unavailable on the server. Restart or update the backend and retry."
+        : message || "Could not save collection order." };
+    }
+    if (Number.isSafeInteger(response.data?.layout_version))
+      useLibraryStore.setState({ layoutVersion: response.data.layout_version });
+    return { success: true, message: response.data?.message || "Collection order saved." };
   } catch {
-    if (current()) useLibraryStore.setState({ placementUncertain: true });
-    return { success: false, message: "Move result is uncertain. Reload the tree and review before retrying." };
+    rollback(true);
+    return { success: false, message: "Could not confirm collection order. Reload the tree and review before retrying." };
   } finally {
     if (current()) useLibraryStore.setState({ isMoving: false });
+    if (pendingLayout === pending) pendingLayout = null;
+    pending.finish();
   }
 }
 
@@ -203,6 +246,8 @@ useUserStore.subscribe((state, previous) => {
       : null;
   if (key(state.activeUser) !== key(previous.activeUser)) {
     requestVersion++;
+    pendingLayout?.finish();
+    pendingLayout = null;
     useLibraryStore.setState((state) => ({
       nodes: [],
       studioId: null,
