@@ -6,8 +6,9 @@ export default function SchematicCollectionLink({
   collectionId,
   children,
   title,
+  showTooltip = true,
   ...props
-}: ComponentProps<typeof Link> & { collectionId: string }) {
+}: ComponentProps<typeof Link> & { collectionId: string; showTooltip?: boolean }) {
   const drag = useContext(SchematicDragContext);
   const [hovered, setHovered] = useState<SchematicDragSession | null>(null);
   const over = Boolean(drag?.session && hovered === drag.session);
@@ -23,7 +24,7 @@ export default function SchematicCollectionLink({
   return (
     <Link
       {...props}
-      title={over && hint ? hint : title}
+      title={over && hint ? hint : showTooltip ? title : undefined}
       draggable={false}
       data-drop-allowed={allowed || undefined}
       data-drop-active={allowed && over || undefined}

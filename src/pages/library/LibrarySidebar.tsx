@@ -389,6 +389,7 @@ export default function LibrarySidebar({
           collectionId={node._id}
           to={collectionPath(node._id)}
           title={label}
+          showTooltip={false}
           aria-current={selectedId === node._id ? "page" : undefined}
           aria-expanded={hasChildren ? !searchResult && open : undefined}
           aria-controls={hasChildren ? `${id}-${node._id}-children` : undefined}
