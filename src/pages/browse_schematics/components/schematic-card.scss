@@ -18,6 +18,7 @@
 
 .schematic-card {
   @include card.card-base();
+  @include animations.fade-in();
   position: relative;
   --schematic-image-opacity: 0.94;
   --schematic-image-brightness: 0.86;

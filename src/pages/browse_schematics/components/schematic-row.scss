@@ -2,6 +2,7 @@
 @use "../../../global/card.scss" as card;
 
 .schematic-row {
+  @include animations.fade-in();
   position: relative;
   display: flex;
   align-items: center;
