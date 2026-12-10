@@ -8,6 +8,7 @@ import {
 import { Button, Checkbox, Group, Text } from "@mantine/core";
 import {
   IconDownload,
+  IconLink,
   IconEdit,
   IconTrash,
   IconCube,
@@ -27,6 +28,7 @@ import {
 import { useHoldSelection } from "./useHoldSelection";
 import type { SchematicDrag } from "../../library/schematicDragContext";
 import "./schematic-row.scss";
+import { copySchematicLink } from "../../../lib/schematicLinks";
 import SchematicFavoriteButton from "./SchematicFavoriteButton";
 import { useSchematicPersonalStore } from "../../../store/schematic_personal_store";
 
@@ -343,12 +345,29 @@ function SchematicRow({
             </Button>
           )}
 
+          <Button
+            type="button"
+            radius="xs"
+            variant="subtle"
+            size="xs"
+            className="schematic-row__button schematic-row__button--muted"
+            disabled={actionsDisabled || isBusy}
+            aria-label="Copy schematic link"
+            title="Copy link"
+            onClick={(event) => {
+              event.stopPropagation();
+              void copySchematicLink(schematic._id);
+            }}
+          >
+            <IconLink size={16} />
+          </Button>
           {canEditSchematic &&
             (onEdit ? (
               <Button
                 radius="xs"
                 variant="subtle"
                 size="xs"
+                aria-label="Edit schematic"
                 onClick={(event) => {
                   event.stopPropagation();
                   if (!actionsDisabled && !isBusy) onEdit(schematic);
@@ -365,6 +384,7 @@ function SchematicRow({
                 size="xs"
                 component={Link}
                 to={`/edit-schematic/${schematic._id}`}
+                aria-label="Edit schematic"
                 onClick={(event) => {
                   event.stopPropagation();
                 }}

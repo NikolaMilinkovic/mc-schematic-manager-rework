@@ -25,6 +25,14 @@
     "test:personal:browser": "node tests/schematic-personal-browser.cjs",
     "test:retrievals:browser": "node tests/schematic-retrievals-browser.cjs",
     "test:personal:refresh:browser": "node tests/schematic-refresh-browser.cjs",
+    "test:uploads:review": "node --test tests/upload-review.test.mjs tests/upload-refresh.test.mjs",
+    "test:uploads:review:browser": "node tests/schematic-upload-review-browser.cjs",
+    "test:uploads:queue": "node --test tests/upload-queue.test.mjs tests/upload-network.test.mjs",
+    "test:uploads:background:browser": "node tests/schematic-background-uploads-browser.cjs",
+    "test:uploads:batch": "node --test tests/schematic-batch.test.mjs",
+    "test:uploads:batch:browser": "node tests/schematic-batch-browser.cjs",
+    "test:uploads:drop:browser": "node tests/schematic-global-drop-browser.cjs",
+    "test:links:browser": "node tests/schematic-links-browser.cjs",
     "test:library:actions:browser": "node tests/library-actions-browser.cjs"
   },
   "dependencies": {

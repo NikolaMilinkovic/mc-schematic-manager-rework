@@ -5,6 +5,7 @@ import { IconUser } from "@tabler/icons-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { requestLogout } from "../../lib/auth.ts";
 import { useUserStore } from "../../store/user_store";
+import UploadsControl from "../uploads/UploadsControl";
 import NotificationsBell from "../notifications/NotificationsBell";
 import AppModal from "../appModal/AppModal";
 import {
@@ -93,6 +94,7 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
 
   async function handleLogout() {
     if (onLogout) {
+      window.dispatchEvent(new Event("upload-session-invalidated"));
       close();
       onLogout();
       return;
@@ -131,6 +133,7 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
         </nav>
 
         <div className="navbar-modern__actions">
+          <UploadsControl />
           <div className="navbar-modern__notifications">
             <Menu
               shadow="md"

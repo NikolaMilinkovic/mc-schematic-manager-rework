@@ -21,12 +21,16 @@ import {
   getPreviewErrorMessage,
   getPreviewLoadingMessage,
 } from "./preview-messages";
+import { useUserStore } from "../../store/user_store";
+import { copySchematicStringAction } from "../../pages/browse_schematics/components/methods/schematic-card-methods";
+import { copySchematicLink } from "../../lib/schematicLinks";
 import "./schematic-renderer-modal.scss";
 
 type SchematicRendererModalProps = {
   opened: boolean;
   onClose: () => void;
   schematicName: string;
+  schematicId: string;
   loadSchematicArrayBuffer: (signal: AbortSignal) => Promise<ArrayBuffer>;
   resourcePackBlob?: Blob | null;
 };
@@ -270,9 +274,43 @@ function SchematicRendererModal({
   opened,
   onClose,
   schematicName,
+  schematicId,
   loadSchematicArrayBuffer,
   resourcePackBlob,
 }: SchematicRendererModalProps) {
+  const user = useUserStore((state) => state.activeUser);
+  const epoch = useUserStore((state) => state.sessionEpoch);
+  const canGet = Boolean(
+    (user?.permissions as { schematic?: { get_schematic?: boolean } } | undefined)
+      ?.schematic?.get_schematic,
+  );
+  const [getting, setGetting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const getRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => { getRequest.current?.abort(); };
+  }, [opened, schematicId, epoch]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  async function getSchematic() {
+    if (!opened || !canGet || getRequest.current) return;
+    const controller = new AbortController();
+    getRequest.current = controller;
+    setGetting(true);
+    setCopied(false);
+    try {
+      const success = await copySchematicStringAction(schematicId, {
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setCopied(success);
+    } finally {
+      if (!controller.signal.aborted) setGetting(false);
+      if (getRequest.current === controller) getRequest.current = null;
+    }
+  }
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<RendererType | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -785,6 +823,25 @@ function SchematicRendererModal({
               3D Preview: {schematicName}
             </h2>
             <div className="schematic-renderer-modal__actions">
+              {canGet && (
+                <button
+                  type="button"
+                  className="schematic-renderer-modal__action"
+                  onClick={() => void getSchematic()}
+                  disabled={!opened || getting}
+                  aria-label="Get schematic"
+                >
+                  {getting ? "Copying…" : copied ? "Copied!" : "Get schematic"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="schematic-renderer-modal__action"
+                onClick={() => void copySchematicLink(schematicId)}
+                disabled={!opened}
+              >
+                Copy link
+              </button>
               <button
                 type="button"
                 className="schematic-renderer-modal__action"

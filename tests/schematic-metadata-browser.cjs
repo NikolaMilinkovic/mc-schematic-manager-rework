@@ -26,10 +26,10 @@ async function waitUntil(check, message) {
   }
 }
 
-async function setup(browser, modal) {
+async function setup(browser, modal, viewport = { width: 1440, height: 1100, deviceScaleFactor: 2 }) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 2 });
+  await page.setViewport(viewport);
   page.setDefaultTimeout(120000);
   const state = { requests: [], uploads: [], errors: [] };
   page.on("pageerror", error => state.errors.push(error.message));
@@ -75,7 +75,8 @@ async function setup(browser, modal) {
       return;
     }
     if (url.pathname === "/schematics") body = { schematics: [], totalCount: 0, page: 1, pageSize: 100 };
-    if (url.pathname === "/collections/tree") body = { studio_id: "c".repeat(24), collections: [] };
+    if (url.pathname === "/collections/tree") body = { studio_id: "c".repeat(24), collections: [{ _id: "f".repeat(24), name: "Fixture collection", parent_id: null, hierarchy_version: 0 }] };
+    if (url.pathname.startsWith("/get-collection/")) body = { collection: { _id: "f".repeat(24), name: "Fixture collection", tags: [], tag_ids: [], image: {}, schematicCount: 0, schematics: [] }, totalCount: 0 };
     if (url.pathname === "/get-collections-list") body = { collections: [] };
     if (url.pathname === "/tags") body = { tags: [{ _id: tag, name: "Tree", version: 0 }, { _id: manualTag, name: "Manual", version: 0 }], canManage: true };
     if (url.pathname === "/schematics/upload") {
@@ -87,7 +88,16 @@ async function setup(browser, modal) {
     return request.respond({ status: url.pathname === "/schematics/upload" ? 201 : 200, headers, contentType: "application/json", body: JSON.stringify(body) });
   });
   await page.goto(base + (modal ? "/library" : "/upload-schematic"), { waitUntil: "networkidle0" });
-  if (modal) await page.click(".browse-schematics__upload-button");
+  if (modal === "drop-library" || modal === "drop-collection") {
+    if (modal === "drop-collection") {
+      await page.goto(base + "/library/collections/" + "f".repeat(24), { waitUntil: "networkidle0" });
+    }
+    await page.evaluate(bytes => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(bytes)], "fixture.schem"));
+      document.querySelector(".library__workspace").dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+    }, [...fs.readFileSync(fixture)]);
+  } else if (modal) await page.click(".browse-schematics__upload-button");
   const form = modal ? ".create-schematic-modal__form" : ".upload-schematic__form";
   await page.waitForSelector(`${form} input[placeholder="Enter a name..."]`, { visible: true });
   return { context, page, state, form };
@@ -126,7 +136,7 @@ async function assertViews(page, request, mode) {
       for (let pixel = 0; pixel < data.length; pixel += 4) if (Math.max(data[pixel], data[pixel + 1], data[pixel + 2]) > 45) colored++;
       return { width: img.width, height: img.height, colored };
     }, image);
-    assert.ok(result.width <= 768 && result.height <= 768 && result.colored > 100, "Each fitted view must contain visible geometry");
+    assert.ok(result.width <= 512 && result.height <= 512 && result.colored > 100, "Each fitted view must contain visible geometry");
     fs.writeFileSync(join(artifacts, `${mode}-view-${i}.jpg`), Buffer.from(image.split(",")[1], "base64"));
   }
   const cameras = await page.evaluate(() => window.analysisCameras.slice(-3));
@@ -166,12 +176,33 @@ async function assertViews(page, request, mode) {
       console.log(`${modal ? "Modal" : "Page"}: automatic fields, three views, camera preservation and save passed.`);
     }
 
+    for (const mode of [false, "drop-library", "drop-collection"]) {
+      const { context, page, state, form } = await setup(browser, mode, { width: 985, height: 1000, deviceScaleFactor: 1 });
+      if (!mode) await importFile(page);
+      await waitUntil(() => state.requests.length >= 1, "Drop generation did not start");
+      const sizes = await page.evaluate(async images => Promise.all(images.map(async src => {
+        const img = new Image(); img.src = src; await img.decode(); return [img.width, img.height];
+      })), state.requests[0].body.images);
+      assert.equal(sizes.length, 3);
+      assert.ok(sizes.every(([width, height]) => width <= 512 && height <= 512),
+        "Page and global-drop AI images must stay within the same 512px budget");
+      await assertViews(page, state.requests[0], mode || "page-small");
+      console.log(JSON.stringify({ mode: mode || "page", requests: state.requests.length, sizes }));
+      await state.requests[0].respond();
+      await page.waitForFunction(form => document.querySelector(form)?.textContent.includes("Details generated."), {}, form);
+      await pause(800);
+      assert.equal(state.requests.length, 1, "Each dropped file must generate once, without retries");
+      assert.equal(state.uploads.length, 0);
+      await context.close();
+    }
+
     const { context, page, state, form } = await setup(browser, false);
     await importFile(page);
     await waitUntil(() => state.requests.length === 1, "First generation did not start");
     await importFile(page, floor);
-    await waitUntil(() => state.requests.length === 2, "Replacement generation did not start");
+    // The shared request gate must release the old request before starting its replacement.
     await state.requests[0].respond({ ...suggestion, name: "Stale name" });
+    await waitUntil(() => state.requests.length === 2, "Replacement generation did not start");
     await pause(200);
     assert.deepEqual(await fields(page, form), { name: "", description: "", tags: [] });
     await state.requests[1].respond({ message: "Provider unavailable" }, 503);

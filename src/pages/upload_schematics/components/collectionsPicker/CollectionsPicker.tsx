@@ -9,6 +9,8 @@ export type Collection = {
 
 type CollectionsPickerProps = {
   label?: string;
+  value?: Collection[];
+  disabled?: boolean;
   collectionsData?: Collection[];
   currentCollectionsData?: Collection[];
   updateSchematicCollections: (collections: Collection[]) => void;
@@ -48,6 +50,8 @@ function sameIds(a: string[], b: string[]): boolean {
 
 function CollectionsPicker({
   label = "Add / Remove from collections",
+  value,
+  disabled = false,
   collectionsData,
   currentCollectionsData,
   updateSchematicCollections,
@@ -55,13 +59,13 @@ function CollectionsPicker({
   const normalizedCollections = useMemo(
     () =>
       uniqueByCollectionId(
-        (collectionsData ?? [])
+        [...(collectionsData ?? []), ...(value ?? [])]
           .map((collection) => normalizeCollection(collection))
           .filter((collection): collection is Collection =>
             Boolean(collection),
           ),
       ),
-    [collectionsData],
+    [collectionsData, value],
   );
 
   const collectionById = useMemo(
@@ -75,30 +79,26 @@ function CollectionsPicker({
     [normalizedCollections],
   );
 
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const incomingIds = useMemo(() => Array.from(new Set(
+    (currentCollectionsData ?? []).map(normalizeCollection)
+      .filter((collection): collection is Collection => Boolean(collection))
+      .map(collection => collection.collection_id),
+  )), [currentCollectionsData]);
+  const [selection, setSelection] = useState({ initialIds: incomingIds, ids: incomingIds });
+  const resetSelection = value === undefined && !sameIds(selection.initialIds, incomingIds);
+  // Synchronize legacy initial values before rendering; controlled callers use value directly.
+  if (resetSelection) setSelection({ initialIds: incomingIds, ids: incomingIds });
+  const selectedIds = resetSelection ? incomingIds : selection.ids;
+  const setSelectedIds = (ids: string[]) => setSelection({ initialIds: incomingIds, ids });
 
   useEffect(() => {
-    const incomingIds = Array.from(
-      new Set(
-        (currentCollectionsData ?? [])
-          .map((collection) => normalizeCollection(collection))
-          .filter((collection): collection is Collection => Boolean(collection))
-          .map((collection) => collection.collection_id),
-      ),
-    );
-
-    setSelectedIds((prevSelectedIds) =>
-      sameIds(prevSelectedIds, incomingIds) ? prevSelectedIds : incomingIds,
-    );
-  }, [currentCollectionsData]);
-
-  useEffect(() => {
+    if (value !== undefined) return;
     const selectedCollections = selectedIds
       .map((collectionId) => collectionById.get(collectionId))
       .filter((collection): collection is Collection => Boolean(collection));
 
     updateSchematicCollections(selectedCollections);
-  }, [selectedIds, collectionById, updateSchematicCollections]);
+  }, [selectedIds, collectionById, updateSchematicCollections, value]);
 
   const data = useMemo(
     () =>
@@ -115,8 +115,12 @@ function CollectionsPicker({
         label={label}
         placeholder="Search and select collections…"
         data={data}
-        value={selectedIds}
-        onChange={setSelectedIds}
+        value={value === undefined ? selectedIds : uniqueByCollectionId(value).map(collection => collection.collection_id)}
+        disabled={disabled}
+        onChange={ids => {
+          if (value === undefined) setSelectedIds(ids);
+          else updateSchematicCollections(ids.map(id => collectionById.get(id)).filter((collection): collection is Collection => Boolean(collection)));
+        }}
         searchable
         hidePickedOptions
         clearable

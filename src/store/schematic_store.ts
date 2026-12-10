@@ -50,7 +50,7 @@ type SchematicsState = {
   currentPage: number;
   pageSize: number;
   totalCount: number;
-  fetchSchematics: (page?: number, preserveOrder?: boolean) => Promise<boolean>;
+  fetchSchematics: (page?: number, preserveOrder?: boolean, options?: { background?: boolean; canInstall?: () => boolean }) => Promise<boolean>;
   setSearchTerm: (term: string) => void;
   setSelectedTags: (tags: string[]) => void;
   setSelectedCollectionIds: (collectionIds: string[]) => void;
@@ -62,6 +62,7 @@ type SchematicsState = {
       Pick<
         Schematic,
         | "name"
+        | "description"
         | "tags"
         | "tag_ids"
         | "image"
@@ -111,7 +112,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
   currentPage: 1,
   pageSize: 100,
   totalCount: 0,
-  fetchSchematics: async (page, preserveOrder = false) => {
+  fetchSchematics: async (page, preserveOrder = false, options) => {
     const actor = useUserStore.getState().activeUser;
     if (schematicMembershipWrites.pending) await schematicMembershipWrites.wait();
     if (actor !== useUserStore.getState().activeUser) return false;
@@ -120,6 +121,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
     personalRefetch = false;
     const requestId = ++latestSchematicRequest;
     const current = () => {
+      if (options?.canInstall && !options.canInstall()) return false;
       if (requestId !== latestSchematicRequest || membershipRevision !== schematicMembershipWrites.revision) return false;
       if (personalReadCurrent(personalRead)) return true;
       if (personalReadScopeCurrent(personalRead)) { personalRefetch = true; queuePersonalRefetch(); }
@@ -138,7 +140,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
     const retained = preserveOrder && view === "frequently-used" ? get().schematics : null;
     const previousCount = get().totalCount;
 
-    set({ isLoading: true, error: null });
+    if (!options?.background) set({ isLoading: true, error: null });
 
     try {
       const params = new URLSearchParams({
@@ -186,6 +188,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
       }
 
       if (response.status >= 400) {
+        if (options?.background) return false;
         set({
           schematics: [],
           isLoading: false,
@@ -214,7 +217,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
       });
       return true;
     } catch {
-      if (!current()) return false;
+      if (!current() || options?.background) return false;
       set({
         schematics: [],
         isLoading: false,

@@ -3,6 +3,7 @@ export function waitForPreviewTask<T>(
   signal: AbortSignal,
   timeoutMs?: number,
   timeoutMessage = "Preview operation timed out",
+  pauseWhenHidden = false,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
@@ -12,8 +13,17 @@ export function waitForPreviewTask<T>(
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      if (pauseWhenHidden && typeof document !== "undefined") document.removeEventListener("visibilitychange", visibility);
       signal.removeEventListener("abort", onAbort);
       complete();
+    };
+    let remaining = timeoutMs ?? 0;
+    let started = Date.now();
+    const expire = () => finish(() => reject(new DOMException(timeoutMessage, "TimeoutError")));
+    const visibility = () => {
+      clearTimeout(timeout);
+      if (document.visibilityState === "hidden") remaining = Math.max(0, remaining - (Date.now() - started));
+      else { started = Date.now(); timeout = setTimeout(expire, remaining); }
     };
     const onAbort = () => finish(() => reject(signal.reason));
 
@@ -27,9 +37,10 @@ export function waitForPreviewTask<T>(
     if (signal.aborted) {
       onAbort();
     } else if (timeoutMs !== undefined) {
-      timeout = setTimeout(() => {
-        finish(() => reject(new DOMException(timeoutMessage, "TimeoutError")));
-      }, timeoutMs);
+      if (pauseWhenHidden && typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", visibility);
+        if (document.visibilityState !== "hidden") timeout = setTimeout(expire, remaining);
+      } else timeout = setTimeout(expire, timeoutMs);
     }
   });
 }

@@ -30,7 +30,6 @@ import type { SchematicView } from "../../store/schematic_store";
 import { useSchematicPersonalStore } from "../../store/schematic_personal_store";
 import { useCollectionsStore } from "../../store/collections_store";
 import Loading from "../../components/loading/Loading";
-import SchematicRendererModal from "../../components/schematicRendererModal/SchematicRendererModal";
 import CreateSchematicModal from "../collections/components/collection_details/CreateSchematicModal";
 import BrowseFilters from "./components/BrowseFilters";
 import EditSchematic from "./components/EditSchematic";
@@ -39,7 +38,7 @@ import SchematicSelectionToolbar from "./components/SchematicSelectionToolbar";
 import { useSchematicSelection } from "./components/useSchematicSelection";
 import { refreshSchematicWorkspace } from "../../lib/schematicBulkActions";
 import SchematicRow from "./components/SchematicRow";
-import customFetch from "../../lib/custom_fetch";
+import { useOpenSchematicPreview } from "../../lib/schematicLinks";
 import type { Schematic } from "../../store/schematic_store";
 import "./browse-schematics.scss";
 
@@ -63,11 +62,7 @@ function BrowseSchematics({
   const [editingSchematic, setEditingSchematic] = useState<Schematic | null>(
     null,
   );
-  const [demoModalOpen, setDemoModalOpen] = useState(false);
-  const [demoSchematicId, setDemoSchematicId] = useState<string | null>(null);
-  const [demoSchematicName, setDemoSchematicName] = useState<string | null>(
-    null,
-  );
+  const handleOpenDemo = useOpenSchematicPreview();
   const [displayMode, setDisplayMode] = useState<"cards" | "rows">(() => {
     const saved = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY);
     return saved === "rows" ? "rows" : "cards";
@@ -239,14 +234,6 @@ function BrowseSchematics({
     handlePageChange(currentPage + 1);
   }
 
-  const handleOpenDemo = useCallback(
-    (schematicId: string, schematicName: string) => {
-      setDemoSchematicId(schematicId);
-      setDemoSchematicName(schematicName);
-      setDemoModalOpen(true);
-    },
-    [],
-  );
 
   const handleOpenEdit = useCallback((schematic: Schematic) => {
     setEditingSchematic(schematic);
@@ -258,28 +245,6 @@ function BrowseSchematics({
     setEditingSchematic(null);
   }
 
-  const loadSchematicArrayBuffer = useCallback(
-    async (signal: AbortSignal) => {
-      if (!demoSchematicId) {
-        throw new Error("No schematic ID provided");
-      }
-
-      const response = await customFetch<Response>(
-        `/schematics/${demoSchematicId}/file`,
-        "GET",
-        undefined,
-        {},
-        signal,
-      );
-
-      if (!(response.data instanceof Response) || !response.data.ok) {
-        throw new Error("Could not fetch schematic binary.");
-      }
-
-      return response.data.arrayBuffer();
-    },
-    [demoSchematicId],
-  );
 
   const hasSchematics = schematics.length > 0;
   const collectionFilterOptions = useMemo(
@@ -527,6 +492,7 @@ function BrowseSchematics({
 
           updateSchematicLocal(payload.schematicId, {
             name: payload.schematicName,
+            description: payload.description,
             tags: payload.tags,
             tag_ids: payload.tag_ids,
             original_file_name: payload.originalFileName,
@@ -556,13 +522,6 @@ function BrowseSchematics({
           )}
         </Transition>
       </Affix>
-
-      <SchematicRendererModal
-        opened={demoModalOpen}
-        onClose={() => setDemoModalOpen(false)}
-        schematicName={demoSchematicName ?? "Schematic"}
-        loadSchematicArrayBuffer={loadSchematicArrayBuffer}
-      />
     </section>
   );
 }

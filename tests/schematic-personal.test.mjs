@@ -37,6 +37,7 @@ const helperURL = url(compile(await readFile(new URL('../src/pages/library/libra
 const { rememberedLibraryLocation } = await import(url(compile(await readFile(new URL('../src/pages/library/libraryLocation.ts', import.meta.url), 'utf8'))
   .replace('from "./libraryTree"', `from ${JSON.stringify(helperURL)}`)));
 const { default: foregroundFetch } = await import(url(compile(await readFile(new URL('../src/lib/custom_fetch.ts', import.meta.url), 'utf8'))
+  .replace(/import \{[^}]*\} from \"\.\/schematicOperationGate\";/, 'const withSchematicOperation = fn => fn(); const deferSchematicOperations = () => {}; const retryAfterMs = () => 2000;')
   .replace('import.meta.env.VITE_BACKEND_URL', '"https://personal.test"')
   .replace('import { useUserStore } from "../store/user_store";', userImport)));
 
@@ -312,4 +313,20 @@ test('foreground 401 retains current auth behavior but cannot clear another cred
     assert.deepEqual(redirects, ['/login']);
     assert.deepEqual(removed.sort(), ['activeUser', 'user-store']);
   } finally { delete globalThis.window; delete globalThis.document; }
+});
+
+test('background upload refresh keeps rows mounted and drops installation if interaction starts', async () => {
+  const old = item();
+  root.setState({ active: true, view: 'library', schematics: [old], isLoading: false, totalCount: 1 });
+  const gate = deferred();
+  globalThis.__personalListingFetch = async () => gate.promise;
+  let safe = true;
+  const reading = root.getState().fetchSchematics(1, false, { background: true, canInstall: () => safe });
+  assert.equal(root.getState().isLoading, false);
+  assert.deepEqual(root.getState().schematics, [old]);
+  safe = false;
+  gate.resolve(page([item(secondId)]));
+  assert.equal(await reading, false);
+  assert.deepEqual(root.getState().schematics, [old]);
+  assert.equal(root.getState().isLoading, false);
 });

@@ -6,6 +6,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Button, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useSchematicMetadata } from "./useSchematicMetadata";
+import { enqueueUploadBatch } from "../../store/upload_queue_store";
 import SchematicMetadataStatus from "./components/SchematicMetadataStatus";
 import customFetch from "../../lib/custom_fetch";
 import { popupMessage } from "../../lib/popupMessage";
@@ -172,7 +173,14 @@ function UploadSchematic() {
     }
   }
 
+  function startBatch(files: File[]) {
+    if (isSubmitting) return;
+    if (enqueueUploadBatch(files, selectedCollections)) resetForm();
+  }
+
   function routeDroppedFile(files: FileList) {
+    if (isSubmitting) return;
+    if (files.length > 1) { startBatch([...files]); return; }
     const file = files[0];
     if (!file) return;
     const ext = fileExt(file);
@@ -227,6 +235,7 @@ function UploadSchematic() {
               <FileInput
                 file={schematicFile}
                 onChange={changeSchematicFile}
+                onMultiple={startBatch}
                 label="Schematic file"
                 placeholder="Choose a file, or drop it here"
               />

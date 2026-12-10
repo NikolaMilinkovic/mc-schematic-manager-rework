@@ -114,6 +114,7 @@ interface CollectionsState {
   collections: Collection[];
   activeCollection: CollectionDetail | null;
   collectionOptions: CollectionOption[];
+  collectionOptionsError: string | null;
   activeCollectionSearchTerm: string;
   activeCollectionPage: number;
   activeCollectionPageSize: number;
@@ -158,7 +159,7 @@ interface CollectionsState {
   >;
   fetchCollection: (
     collectionId: string,
-    options?: { page?: number; pageSize?: number; search?: string },
+    options?: { page?: number; pageSize?: number; search?: string; background?: boolean; canInstall?: () => boolean },
   ) => Promise<CollectionDetail | null>;
   setActiveCollectionSearchTerm: (term: string) => void;
   setActiveCollectionPage: (page: number) => void;
@@ -259,6 +260,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
   collections: [],
   activeCollection: null,
   collectionOptions: [],
+  collectionOptionsError: null,
   activeCollectionSearchTerm: "",
   activeCollectionPage: 1,
   activeCollectionPageSize: 100,
@@ -347,17 +349,18 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
       if (requestId !== latestOptionsRequestId) return [];
 
+      if (response.status >= 400 || !Array.isArray(response.data?.collections)) { set({ collectionOptionsError: "Could not load collection options." }); return []; }
       const collectionOptions = Array.isArray(response.data?.collections)
         ? response.data.collections
             .map((option) => normalizeCollectionOption(option))
             .filter((option): option is CollectionOption => Boolean(option))
         : [];
 
-      set({ collectionOptions });
+      set({ collectionOptions, collectionOptionsError: null });
       return collectionOptions;
     } catch {
       if (requestId !== latestOptionsRequestId) return [];
-      set({ collectionOptions: [] });
+      set({ collectionOptionsError: "Could not load collection options." });
       return [];
     }
   },
@@ -497,6 +500,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
     personalDetailRefetch = false;
     const requestId = ++latestCollectionFetchRequestId;
     const current = () => {
+      if (options?.canInstall && !options.canInstall()) return false;
       if (requestId !== latestCollectionFetchRequestId || membershipRevision !== schematicMembershipWrites.revision) return false;
       if (personalReadCurrent(personalRead)) return true;
       if (personalReadScopeCurrent(personalRead)) { personalDetailRefetch = true; queuePersonalDetail(); }
@@ -516,7 +520,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
     const queryKey = (page: number) =>
       JSON.stringify([collectionId, page, targetPageSize, targetSearch.trim()]);
-    set((state) => ({
+    if (!options?.background) set((state) => ({
       isDetailLoading: true,
       detailError: null,
       activeCollectionSearchTerm: targetSearch,
@@ -547,6 +551,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
       }
 
       if (response.status >= 400 || !response.data?.collection) {
+        if (options?.background) return null;
         set({
           isDetailLoading: false,
           detailError: getMessage(
@@ -604,7 +609,7 @@ export const useCollectionsStore = create<CollectionsState>((set, get) => ({
 
       return collection;
     } catch (error) {
-      if (!current()) {
+      if (!current() || options?.background) {
         return null;
       }
 
@@ -883,6 +888,7 @@ useUserStore.subscribe((state, previous) => {
     useCollectionsStore.setState({
       collections: [],
       collectionOptions: [],
+  collectionOptionsError: null,
       collectionsPage: 1,
       collectionsSearchTerm: "",
       collectionsTotalCount: 0,

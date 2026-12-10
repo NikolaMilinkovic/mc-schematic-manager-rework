@@ -1,3 +1,4 @@
+import { beginUploadAwareCopy } from "../../../../lib/uploadWorkspaceRefresh";
 import customFetch from "../../../../lib/custom_fetch";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { recordSchematicRetrieval, RETRIEVAL_RECEIPT_LIFETIME_MS } from "../../../../lib/schematicRetrievals";
@@ -51,6 +52,7 @@ export async function copySchematicStringAction(
   const session = syncPersonalScope();
   const isCurrent = () =>
     personalSessionCurrent(session) && !options.signal?.aborted && (options.isCurrent?.() ?? true);
+  const endCopy = beginUploadAwareCopy();
   try {
     if (!session || !isCurrent()) return false;
     const expiresAt = Date.now() + RETRIEVAL_RECEIPT_LIFETIME_MS;
@@ -72,7 +74,6 @@ export async function copySchematicStringAction(
     }
 
     await navigator.clipboard.writeText(displayUrl);
-    if (isCurrent()) popupMessage("Schematic copied to clipboard.", "success");
     if (personalSessionCurrent(session)) {
       void recordSchematicRetrieval(session, schematicId, response.headers.get("X-Schematic-Retrieval-Receipt"), expiresAt);
     }
@@ -82,7 +83,7 @@ export async function copySchematicStringAction(
     if (!isCurrent()) return false;
     popupMessage("Failed to copy schematic string.", "error");
     return false;
-  }
+  } finally { endCopy(); }
 }
 
 export async function deleteSchematicAction(

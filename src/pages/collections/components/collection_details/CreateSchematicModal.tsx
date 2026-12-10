@@ -3,9 +3,10 @@ import {
   schematicWriteError,
   type SchematicWriteResponse,
 } from "../../../../lib/schematicWriteResponse";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useSchematicMetadata } from "../../../upload_schematics/useSchematicMetadata";
+import { enqueueUploadBatch } from "../../../../store/upload_queue_store";
 import SchematicMetadataStatus from "../../../upload_schematics/components/SchematicMetadataStatus";
 import customFetch from "../../../../lib/custom_fetch";
 import { encodeToBlurHash } from "../../../../lib/imageUtils";
@@ -27,6 +28,7 @@ type CreateSchematicModalProps = {
   onClose: () => void;
   onSuccess?: () => void;
   preselectedCollection?: PickerCollection;
+  initialFile?: File;
 };
 
 const IMG_TYPES = new Set(["png", "jpg", "jpeg"]);
@@ -54,6 +56,7 @@ function CreateSchematicModal({
   onClose,
   onSuccess,
   preselectedCollection,
+  initialFile,
 }: CreateSchematicModalProps) {
   const collectionsList = useCollectionsStore(
     (state) => state.collectionOptions,
@@ -62,10 +65,19 @@ function CreateSchematicModal({
     (state) => state.fetchCollectionOptions,
   );
 
+  const preselectedCollections = useMemo(
+    () => preselectedCollection ? [preselectedCollection] : [],
+    [preselectedCollection],
+  );
+  const collectionOptions = useMemo(
+    () => [...new Map([...preselectedCollections, ...collectionsList]
+      .map(collection => [collection.collection_id, collection])).values()],
+    [preselectedCollections, collectionsList],
+  );
   const [selectedCollections, setSelectedCollections] = useState<
     PickerCollection[]
   >(preselectedCollection ? [preselectedCollection] : []);
-  const [schematicFile, setSchematicFile] = useState<File | null>(null);
+  const [schematicFile, setSchematicFile] = useState<File | null>(initialFile ?? null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const previewRef = useRef<SchematicRendererInlineHandle>(null);
@@ -105,7 +117,14 @@ function CreateSchematicModal({
     setSchematicFile(file);
   }
 
+  function startBatch(files: File[]) {
+    if (isSubmitting) return;
+    if (enqueueUploadBatch(files, selectedCollections)) handleClose();
+  }
+
   function routeDroppedFile(files: FileList) {
+    if (isSubmitting) return;
+    if (files.length > 1) { startBatch([...files]); return; }
     const file = files[0];
     if (!file) return;
 
@@ -279,6 +298,7 @@ function CreateSchematicModal({
             <FileInput
               file={schematicFile}
               onChange={changeSchematicFile}
+              onMultiple={startBatch}
               label="Schematic file"
             />
 
@@ -297,10 +317,8 @@ function CreateSchematicModal({
             <TagsInput tags={tags} setTags={setTags} />
             <CollectionsPicker
               label="Collections"
-              collectionsData={collectionsList}
-              currentCollectionsData={
-                preselectedCollection ? [preselectedCollection] : undefined
-              }
+              collectionsData={collectionOptions}
+              currentCollectionsData={preselectedCollections}
               updateSchematicCollections={setSelectedCollections}
             />
             <SchematicMetadataStatus

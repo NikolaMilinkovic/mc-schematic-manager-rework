@@ -1,4 +1,4 @@
-import { toast } from "react-toastify";
+import { toast, type ToastOptions } from "react-toastify";
 
 type ToastType = "success" | "error" | "info" | "warning";
 
@@ -11,6 +11,6 @@ const DEFAULT_OPTIONS = {
   draggable: true,
 };
 
-export const popupMessage = (message: string, type: ToastType) => {
-  return toast[type](message, DEFAULT_OPTIONS);
+export const popupMessage = (message: string, type: ToastType, options: ToastOptions = {}) => {
+  return toast[type](message, { ...DEFAULT_OPTIONS, ...options });
 };

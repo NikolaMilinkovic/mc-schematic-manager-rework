@@ -173,12 +173,12 @@
   }
 
   &__menu-button[data-has-preview="true"] {
-    right: 70px;
+    right: 66px;
   }
 
   &__favorite-button[data-has-preview="true"],
-  &__menu-button[data-has-favorite="true"] { right: 70px; }
-  &__menu-button[data-has-preview="true"][data-has-favorite="true"] { right: 116px; }
+  &__menu-button[data-has-favorite="true"] { right: 66px; }
+  &__menu-button[data-has-preview="true"][data-has-favorite="true"] { right: 108px; }
   &__favorite-button[aria-pressed="true"] { color: var(--mantine-color-yellow-5); }
   &__favorite-button:disabled { cursor: default; opacity: 0.5; }
 

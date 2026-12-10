@@ -11,6 +11,7 @@ import {
 import { Card, Menu, Portal, Text } from "@mantine/core";
 import {
   IconDots,
+  IconLink,
   IconCheck,
   IconCube,
   IconDownload,
@@ -34,6 +35,7 @@ import {
   libraryAccountKey,
   useLibraryStore,
 } from "../../../store/library_store";
+import { copySchematicLink } from "../../../lib/schematicLinks";
 import SchematicCopySuccessIndicator from "./SchematicCopySuccessIndicator";
 import { useHoldSelection } from "./useHoldSelection";
 import type { SchematicDrag } from "../../library/schematicDragContext";
@@ -460,6 +462,13 @@ function SchematicCard({
               Add to collection
             </Menu.Item>
           )}
+          <Menu.Item
+            leftSection={<IconLink size={16} />}
+            disabled={actionsDisabled || busy}
+            onClick={() => void copySchematicLink(schematic._id)}
+          >
+            Copy link
+          </Menu.Item>
           {canEdit && (
             <Menu.Item
               leftSection={<IconEdit size={16} />}

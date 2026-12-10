@@ -38,6 +38,7 @@ import AppModal from "../../components/appModal/AppModal";
 import BrowseSchematics from "../browse_schematics/BrowseSchematics";
 import CollectionDetails from "../collections/components/collection_details/CollectionDetails";
 import AddCollectionModal from "../collections/components/add_collection/AddCollectionModal";
+import LibraryFileDrop from "./LibraryFileDrop";
 import LibrarySidebar, { type SidebarAction } from "./LibrarySidebar";
 import LibraryActionPanel, { type LibraryAction } from "./LibraryActionPanel";
 import { useLibraryExpansion } from "./useLibraryExpansion";
@@ -302,6 +303,9 @@ function LibraryWorkspace({ restore, systemView }: { restore: boolean; systemVie
       {!isSmallScreen && (
         <aside className="library__sidebar">{renderNavigation(false)}</aside>
       )}
+      <LibraryFileDrop collection={selected ? {
+        collection_id: selected._id, collection_name: selected.name,
+      } : undefined} />
       <main className="library__workspace">
         <header className="library__header">
           <Group gap="xs" wrap="nowrap" className="library__navigation">

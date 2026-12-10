@@ -254,6 +254,16 @@
 
   .schematic-renderer-modal__header {
     padding: 12px 16px;
+    flex-wrap: wrap;
+  }
+
+  .schematic-renderer-modal__actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .schematic-renderer-modal__close {
+    margin-left: auto;
   }
 
   .schematic-renderer-modal__title {

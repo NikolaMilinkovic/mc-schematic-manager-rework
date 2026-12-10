@@ -23,6 +23,8 @@ type SchematicRendererInlineProps = {
   schematicName?: string;
   className?: string;
   onReady?: (file: File) => void;
+  onError?: (message: string) => void;
+  background?: boolean;
 };
 
 function disablePreviewHighlights(renderer: unknown): void {
@@ -160,10 +162,17 @@ async function waitForCanvasReady(
 async function waitForSchematicMeshesReady(
   renderer: RendererType,
   timeoutMs = 20000,
+  background = false,
 ): Promise<void> {
-  const startedAt = Date.now();
-
-  while (Date.now() - startedAt < timeoutMs) {
+  let remaining = timeoutMs;
+  let previous = Date.now();
+  const visibility = () => { previous = Date.now(); };
+  if (background) document.addEventListener("visibilitychange", visibility);
+  try {
+  while (remaining > 0) {
+    const now = Date.now();
+    if (!background || document.visibilityState !== "hidden") remaining -= now - previous;
+    previous = now;
     const schematics = renderer.schematicManager?.getAllSchematics?.() ?? [];
     const firstSchematic = schematics[0] as
       | {
@@ -191,6 +200,7 @@ async function waitForSchematicMeshesReady(
   }
 
   throw new Error("Timed out waiting for schematic meshes to become ready");
+  } finally { if (background) document.removeEventListener("visibilitychange", visibility); }
 }
 
 type SchematicManagerForInline = {
@@ -325,6 +335,8 @@ function SchematicRendererInline({
   schematicName,
   className,
   onReady,
+  onError,
+  background = false,
 }: SchematicRendererInlineProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<RendererType | null>(null);
@@ -406,6 +418,12 @@ function SchematicRendererInline({
       onReady?.(schematicFile);
     }
   }, [onReady, schematicFile, status]);
+
+  useEffect(() => {
+    if (status === "error") {
+      onError?.("Could not render this schematic.");
+    }
+  }, [status, onError]);
 
   useEffect(() => {
     if (!schematicFile) {
@@ -515,6 +533,7 @@ function SchematicRendererInline({
           signal,
           20000,
           "Renderer initialization timed out after 20s",
+          background,
         );
         throwIfCanceled();
         disablePreviewHighlights(renderer);
@@ -589,13 +608,7 @@ function SchematicRendererInline({
 
           const loadPromise = schematicManager.loadSchematic("preview", buffer);
 
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            setTimeout(() => {
-              reject(new Error("loadSchematic timed out after 20s"));
-            }, 20000);
-          });
-
-          await Promise.race([loadPromise, timeoutPromise]);
+          await waitForPreviewTask(loadPromise, signal, 20000, "loadSchematic timed out after 20s", background);
         };
 
         updateStage("loading-schematic");
@@ -627,7 +640,7 @@ function SchematicRendererInline({
         updateStage("waiting-mesh-build");
 
         try {
-          await waitForSchematicMeshesReady(renderer as RendererType);
+          await waitForSchematicMeshesReady(renderer as RendererType, 20000, background);
         } catch (meshWaitError) {
           const msg = formatUnknownError(meshWaitError);
 
@@ -649,7 +662,7 @@ function SchematicRendererInline({
           await loadWithTimeout(effectiveSchematicBuffer);
           throwIfCanceled();
 
-          await waitForSchematicMeshesReady(renderer as RendererType, 30000);
+          await waitForSchematicMeshesReady(renderer as RendererType, 30000, background);
         }
 
         throwIfCanceled();
@@ -699,7 +712,7 @@ function SchematicRendererInline({
       setStage("idle");
       setErrorMessage("");
     };
-  }, [schematicFile]);
+  }, [schematicFile, background]);
 
   const previewTitle =
     schematicName?.trim() || schematicFile?.name || "No schematic selected";

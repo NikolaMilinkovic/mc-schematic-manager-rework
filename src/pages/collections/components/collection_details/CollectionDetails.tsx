@@ -23,8 +23,7 @@ import {
 import { useNavigate, useParams } from "react-router-dom";
 import ActionConfirmModal from "../../../../components/actionConfirmModal/ActionConfirmModal";
 import AppModal from "../../../../components/appModal/AppModal";
-import SchematicRendererModal from "../../../../components/schematicRendererModal/SchematicRendererModal";
-import customFetch from "../../../../lib/custom_fetch";
+import { useOpenSchematicPreview } from "../../../../lib/schematicLinks";
 import { popupMessage } from "../../../../lib/popupMessage";
 import { useCollectionsStore } from "../../../../store/collections_store";
 import type { Schematic } from "../../../../store/schematic_store";
@@ -115,11 +114,7 @@ function CollectionDetails({
   const [editingSchematic, setEditingSchematic] = useState<Schematic | null>(
     null,
   );
-  const [demoModalOpen, setDemoModalOpen] = useState(false);
-  const [demoSchematicId, setDemoSchematicId] = useState<string | null>(null);
-  const [demoSchematicName, setDemoSchematicName] = useState<string | null>(
-    null,
-  );
+  const handleOpenDemo = useOpenSchematicPreview();
   const [createSchematicOpen, setCreateSchematicOpen] = useState(false);
   const [addSchematicsOpen, setAddSchematicsOpen] = useState(false);
   const [detailsOpened, { open: openDetails, close: closeDetails }] =
@@ -188,14 +183,6 @@ function CollectionDetails({
   const collectionSchematics = activeCollection?.schematics ?? [];
 
 
-  const handleOpenDemo = useCallback(
-    (schematicId: string, schematicName: string) => {
-      setDemoSchematicId(schematicId);
-      setDemoSchematicName(schematicName);
-      setDemoModalOpen(true);
-    },
-    [],
-  );
 
   const handleOpenEdit = useCallback((schematic: Schematic) => {
     setEditingSchematic(schematic);
@@ -207,28 +194,6 @@ function CollectionDetails({
     setEditingSchematic(null);
   }
 
-  const loadSchematicArrayBuffer = useCallback(
-    async (signal: AbortSignal) => {
-      if (!demoSchematicId) {
-        throw new Error("No schematic ID provided");
-      }
-
-      const response = await customFetch<Response>(
-        `/schematics/${demoSchematicId}/file`,
-        "GET",
-        undefined,
-        {},
-        signal,
-      );
-
-      if (!(response.data instanceof Response) || !response.data.ok) {
-        throw new Error("Could not fetch schematic binary.");
-      }
-
-      return response.data.arrayBuffer();
-    },
-    [demoSchematicId],
-  );
 
 
   async function handleRemoveCollection() {
@@ -302,12 +267,6 @@ function CollectionDetails({
     <section className={sectionClass}>
       <div className="collection-details__background" aria-hidden="true" />
       <div className="collection-details__frame">
-        <SchematicRendererModal
-          opened={demoModalOpen}
-          onClose={() => setDemoModalOpen(false)}
-          schematicName={demoSchematicName ?? "Schematic"}
-          loadSchematicArrayBuffer={loadSchematicArrayBuffer}
-        />
         <ActionConfirmModal
           opened={removeConfirmOpen}
           onClose={() => {

@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { ActionIcon, Affix, Transition } from "@mantine/core";
 import { useWindowScroll } from "@mantine/hooks";
 import { IconArrowUp } from "@tabler/icons-react";
-import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useNavigate, useLocation } from "react-router-dom";
 import "./App.css";
 import { requestLogout } from "./lib/auth.ts";
 import { selectIsAuthenticated, useUserStore } from "./store/user_store";
@@ -16,6 +16,9 @@ import UploadSchematic from "./pages/upload_schematics/UploadSchematic";
 import { Bounce, ToastContainer } from "react-toastify";
 import { useThemeContext } from "./store/theme_context";
 import Profile from "./pages/profile/Profile";
+import SchematicAssetRoute from "./pages/library/SchematicAssetRoute";
+import { schematicBackground, loginReturnPath } from "./lib/schematicLinks";
+import UploadQueueHost from "./components/uploads/UploadQueueHost";
 import Tags from "./pages/tags/Tags";
 
 type StackGuardProps = {
@@ -34,7 +37,9 @@ function StackGuard({ redirectTo, allowAccess, children }: StackGuardProps) {
 
 function AuthenticatedStack() {
   const isAuthenticated = useUserStore(selectIsAuthenticated);
-  return <StackGuard allowAccess={isAuthenticated} redirectTo="/login" />;
+  const location = useLocation();
+  if (!isAuthenticated) return <Navigate to="/login" replace state={{ returnTo: location.pathname }} />;
+  return <Outlet />;
 }
 
 function UnauthenticatedStack() {
@@ -53,7 +58,8 @@ function UnauthenticatedStack() {
     };
   }, []);
 
-  return <StackGuard allowAccess={!isAuthenticated} redirectTo="/" />;
+  const location = useLocation();
+  return <StackGuard allowAccess={!isAuthenticated} redirectTo={loginReturnPath(location.state, location.search)} />;
 }
 
 function AuthenticatedLayout() {
@@ -94,6 +100,10 @@ function PlaceholderPage({ title }: PlaceholderPageProps) {
 }
 
 function App() {
+  const location = useLocation();
+  const isAuthenticated = useUserStore(selectIsAuthenticated);
+  const sessionEpoch = useUserStore((state) => state.sessionEpoch);
+  const background = isAuthenticated ? schematicBackground(location) : undefined;
   const [scroll, scrollTo] = useWindowScroll();
   const { colorScheme } = useThemeContext();
 
@@ -113,8 +123,9 @@ function App() {
         transition={Bounce}
       />
 
+      <UploadQueueHost />
       {/* UNAUTHENTICATED ROUTES */}
-      <Routes>
+      <Routes location={background ?? location}>
         <Route element={<UnauthenticatedStack />}>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -130,6 +141,7 @@ function App() {
           <Route element={<AuthenticatedLayout />}>
             <Route path="/" element={<Library restore />} />
             <Route path="/library" element={<Library />} />
+            <Route path="/library/schematics/:schematicId" element={<Library />} />
             <Route path="/library/favorites" element={<Library view="favorites" />} />
             <Route path="/library/frequently-used" element={<Library view="frequently-used" />} />
             <Route path="/library/collections/:id" element={<Library />} />
@@ -164,6 +176,12 @@ function App() {
           element={<PlaceholderPage title="Error 404" />}
         />
         <Route path="*" element={<Navigate to="/error/404" replace />} />
+      </Routes>
+      <Routes>
+        <Route element={<AuthenticatedStack />}>
+          <Route path="/library/schematics/:schematicId" element={<SchematicAssetRoute key={sessionEpoch} />} />
+        </Route>
+        <Route path="*" element={null} />
       </Routes>
 
       <Affix position={{ bottom: 24, right: 24 }}>

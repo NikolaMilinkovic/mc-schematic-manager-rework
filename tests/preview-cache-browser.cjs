@@ -174,6 +174,8 @@ async function assertFloorSampling(page, selector, name) {
           page: 1,
           pageSize: 100,
         };
+      if (url.pathname === `/schematics/${id}`)
+        body = { _id: id, name: "Canvas fixture", tags: ["Test"], tag_ids: [tag] };
       if (url.pathname === "/collections/tree")
         body = { studio_id: "c".repeat(24), collections: [] };
       if (url.pathname === "/get-collections-list") body = { collections: [] };

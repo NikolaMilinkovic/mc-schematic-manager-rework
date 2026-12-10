@@ -28,6 +28,7 @@ export function getAuthCredential(): string | null {
 }
 
 export async function requestLogout(): Promise<void> {
+  window.dispatchEvent(new Event("upload-session-invalidated"));
   const token = getCookieValue("token");
 
   try {

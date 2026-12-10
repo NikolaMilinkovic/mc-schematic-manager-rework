@@ -1,3 +1,4 @@
+import { waitForUploadVisibility } from "../../lib/uploadVisibility";
 import type { SchematicRenderer } from "schematic-renderer";
 
 export async function capturePreviewViews(
@@ -33,14 +34,16 @@ export async function capturePreviewViews(
   camera.far = distance + radius * 4;
   camera.updateProjectionMatrix();
   const snapshot = document.createElement("canvas");
-  const scale = Math.min(1, 768 / Math.max(canvas.width, canvas.height));
+  // Bound AI image input independently of modal size or device pixel ratio.
+  // The saved thumbnail still uses the full preview resolution.
+  const scale = Math.min(1, 512 / Math.max(canvas.width, canvas.height));
   snapshot.width = Math.max(1, Math.round(canvas.width * scale));
   snapshot.height = Math.max(1, Math.round(canvas.height * scale));
   const context = snapshot.getContext("2d");
   if (!context) throw new Error("Could not prepare images for generating details.");
   const images: Blob[] = [];
   for (const [yaw, elevation] of [[45, 30], [165, 30], [285, 55]]) {
-    signal.throwIfAborted();
+    await waitForUploadVisibility(signal);
     const azimuth = yaw * Math.PI / 180;
     const pitch = elevation * Math.PI / 180;
     camera.position.copy(center).add(center.clone().set(

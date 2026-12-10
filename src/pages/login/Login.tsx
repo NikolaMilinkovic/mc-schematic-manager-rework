@@ -9,7 +9,8 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { loginReturnPath } from "../../lib/schematicLinks";
 import { getAuthUrl } from "../../lib/auth.ts";
 import { selectIsAuthenticated, useUserStore } from "../../store/user_store";
 import "./login.scss";
@@ -35,6 +36,8 @@ function setTokenCookie(token: string) {
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = loginReturnPath(location.state, location.search);
   const isAuthenticated = useUserStore(selectIsAuthenticated);
   const handleSetActiveUser = useUserStore(
     (state) => state.handleSetActiveUser,
@@ -48,9 +51,9 @@ function Login() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, returnTo]);
 
   function onChange(event: React.ChangeEvent<HTMLInputElement>) {
     const { name, value } = event.currentTarget;
@@ -119,7 +122,7 @@ function Login() {
         data.user ?? { token: data.token };
       handleSetActiveUser(resolvedUser);
 
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
       return;
     } catch (err) {
       setError(

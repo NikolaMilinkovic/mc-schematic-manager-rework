@@ -25,7 +25,7 @@ type LibraryState = {
   layoutVersion: number;
   rootSortMode: SortMode;
   placementUncertain: boolean;
-  fetchTree: () => Promise<boolean>;
+  fetchTree: (options?: { background?: boolean; canInstall?: () => boolean }) => Promise<boolean>;
   moveCollection: (
     node: LibraryNode,
     parentId: string | null,
@@ -56,7 +56,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   layoutVersion: 0,
   rootSortMode: "alphabetical",
   placementUncertain: false,
-  fetchTree: async () => {
+  fetchTree: async (options) => {
     const account = libraryAccountKey();
     if (!account) return false;
     const epoch = get().accountEpoch;
@@ -71,8 +71,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const isCurrent = () =>
       account === libraryAccountKey() &&
       epoch === get().accountEpoch &&
-      version === requestVersion;
-    set({ isLoading: true, error: null });
+      version === requestVersion && (!options?.canInstall || options.canInstall());
+    if (!options?.background) set({ isLoading: true, error: null });
     try {
       const response = await customFetch<{ message?: string }>(
         "/collections/tree",
@@ -99,7 +99,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       });
       return true;
     } catch (error) {
-      if (isCurrent())
+      if (isCurrent() && !options?.background)
         set({
           isLoading: false,
           error:

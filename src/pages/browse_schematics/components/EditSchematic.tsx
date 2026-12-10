@@ -10,6 +10,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Textarea,
 } from "@mantine/core";
 import customFetch from "../../../lib/custom_fetch";
 import AppModal from "../../../components/appModal/AppModal";
@@ -40,6 +41,7 @@ type EditSchematicProps = {
   onUpdated?: (payload: {
     schematicId: string;
     schematicName: string;
+    description: string;
     tags: string[];
     tag_ids: string[];
     imageBase64?: string;
@@ -150,6 +152,7 @@ function EditSchematic({
 
   const [tags, setTags] = useState<string[]>([]);
   const [schematicName, setSchematicName] = useState("");
+  const [description, setDescription] = useState("");
   const [selectedCollections, setSelectedCollections] = useState<
     PickerCollection[]
   >([]);
@@ -175,6 +178,7 @@ function EditSchematic({
     }
 
     setSchematicName(schematic.name ?? "");
+    setDescription(schematic.description ?? "");
     setTags(uniqueTags(schematic.tag_ids ?? []));
     setInitialCollections([]);
     setSelectedCollections([]);
@@ -255,6 +259,7 @@ function EditSchematic({
 
       formData.append("tag_ids", JSON.stringify(normalizedTags));
       formData.append("schematicName", normalizedName);
+      formData.append("description", description.trim());
       formData.append("updatedCollections", JSON.stringify(updatedCollections));
       formData.append("removedCollections", JSON.stringify(removedCollections));
 
@@ -307,6 +312,7 @@ function EditSchematic({
       onUpdated?.({
         schematicId: schematic._id,
         schematicName: normalizedName,
+        description: response.data.description ?? description.trim(),
         tags: response.data.tags ?? schematic.tags,
         tag_ids: response.data.tag_ids ?? normalizedTags,
         imageBase64,
@@ -345,6 +351,22 @@ function EditSchematic({
             required
             withAsterisk={false}
             radius="sm"
+            classNames={{
+              label: "app-modal__field-label",
+              input: "app-modal__field-input",
+            }}
+          />
+
+          <Textarea
+            label="Description"
+            placeholder="Optional description…"
+            value={description}
+            onChange={(event) => setDescription(event.currentTarget.value)}
+            maxLength={5000}
+            autosize
+            minRows={3}
+            maxRows={8}
+            disabled={isSubmitting}
             classNames={{
               label: "app-modal__field-label",
               input: "app-modal__field-input",

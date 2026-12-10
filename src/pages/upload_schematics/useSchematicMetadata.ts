@@ -6,7 +6,7 @@ import { useTagsStore } from "../../store/tags_store";
 import { useUserStore } from "../../store/user_store";
 
 const emptyDraft = (): SchematicMetadataDraft => ({ name: "", description: "", tag_ids: [] });
-export type MetadataStatus = "idle" | "generating" | "ready" | "error";
+export type MetadataStatus = "idle" | "waiting" | "generating" | "ready" | "error";
 type GenerationState = { file: File | null; status: MetadataStatus; error: string };
 
 function dataUrl(blob: Blob): Promise<string> {
@@ -50,13 +50,6 @@ export function useSchematicMetadata(
       await Promise.resolve();
       if (!current()) return;
       setGeneration({ file: schematicFile, status: "generating", error: "" });
-      const timeout = window.setTimeout(() => {
-        if (!current()) return;
-        controller.abort();
-        setGeneration({ file: schematicFile, status: "error", error: "Generation timed out. Retry or enter details manually." });
-      }, 60000);
-      const clearTimeoutOnAbort = () => window.clearTimeout(timeout);
-      signal.addEventListener("abort", clearTimeoutOnAbort, { once: true });
       try {
         if (!previewRef.current) throw new Error("The 3D preview is unavailable.");
         const views = await previewRef.current.captureViews(signal);
@@ -64,7 +57,7 @@ export function useSchematicMetadata(
         signal.throwIfAborted();
         const response = await customFetch<SchematicMetadataDraft & { message?: string }>(
           "/schematics/generate-metadata", "POST", JSON.stringify({ images }),
-          { "Content-Type": "application/json" }, signal,
+          { "Content-Type": "application/json" }, signal, { onStarted: () => { if (current()) setGeneration({ file: schematicFile, status: "generating", error: "" }); }, onWaiting: () => { if (current()) setGeneration({ file: schematicFile, status: "waiting", error: "" }); } },
         );
         if (!current()) return;
         if (response.status !== 200) throw new Error(response.data?.message || "Could not generate details. Retry or enter them manually.");
@@ -87,9 +80,6 @@ export function useSchematicMetadata(
           file: schematicFile, status: "error",
           error: error instanceof Error ? error.message : "Could not generate details. Enter them manually or retry.",
         });
-      } finally {
-        window.clearTimeout(timeout);
-        signal.removeEventListener("abort", clearTimeoutOnAbort);
       }
     }
     void generate();

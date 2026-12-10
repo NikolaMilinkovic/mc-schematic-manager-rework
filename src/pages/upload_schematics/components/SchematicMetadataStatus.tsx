@@ -9,10 +9,10 @@ export default function SchematicMetadataStatus({ status, error, onRetry, disabl
   needsTags: boolean;
 }) {
   if (status === "idle") return null;
-  if (status === "generating") return (
+  if (status === "generating" || status === "waiting") return (
     <Group gap="xs" role="status" aria-live="polite">
       <Loader size="xs" />
-      <Text size="sm" c="dimmed">Generating details from three views. Existing values are kept.</Text>
+      <Text size="sm" c="dimmed">{status === "waiting" ? "Waiting for an upload slot. Your draft is kept." : "Generating details from three views. Existing values are kept."}</Text>
     </Group>
   );
   if (status === "error") return (

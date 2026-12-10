@@ -490,3 +490,21 @@ test("blocked canvas reads bypass derived pixel caches and do not reject live te
     "rebuild-without-readback",
   ]);
 });
+
+test("background render deadline pauses during hidden-tab time and resumes once visible", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const doc = new EventTarget();
+  doc.visibilityState = "visible";
+  globalThis.document = doc;
+  try {
+    const controller = new AbortController();
+    const task = waitForPreviewTask(new Promise(() => {}), controller.signal, 1000, "render expired", true);
+    const rejected = assert.rejects(task, /render expired/);
+    t.mock.timers.tick(400);
+    doc.visibilityState = "hidden"; doc.dispatchEvent(new Event("visibilitychange"));
+    t.mock.timers.tick(50000);
+    doc.visibilityState = "visible"; doc.dispatchEvent(new Event("visibilitychange"));
+    t.mock.timers.tick(600);
+    await rejected;
+  } finally { delete globalThis.document; }
+});

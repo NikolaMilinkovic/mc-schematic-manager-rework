@@ -23,6 +23,7 @@ const recordingURL = url(compile(await readFile(new URL('../src/lib/schematicRet
   .replace('from "../store/schematic_personal_store"', `from ${JSON.stringify(personalURL)}`));
 const { recordSchematicRetrieval, RETRIEVAL_RECEIPT_LIFETIME_MS } = await import(recordingURL);
 const { copySchematicStringAction } = await import(url(compile(await readFile(new URL('../src/pages/browse_schematics/components/methods/schematic-card-methods.ts', import.meta.url), 'utf8'))
+  .replace(/import \{ beginUploadAwareCopy \} from \"[^\"]+\";/, 'const beginUploadAwareCopy = () => () => {};')
   .replace('import customFetch from "../../../../lib/custom_fetch";', 'const customFetch = () => { throw new Error("Copy must use captured credentials without auth side effects"); };')
   .replace('import { popupMessage } from "../../../../lib/popupMessage";', popup)
   .replace('from "../../../../lib/schematicRetrievals"', `from ${JSON.stringify(recordingURL)}`)
@@ -138,14 +139,14 @@ for (const failure of ['network', 429, 503]) test(`${failure} retries once after
   assert.equal(store.getState().metadata[id].retrieval_count, 1); assert.deepEqual(warnings(), []);
 });
 
-test('5-second attempt timeouts stop after two attempts and preserve successful-copy feedback', async t => {
+test('5-second attempt timeouts stop after two attempts and keep successful copies free of success popups', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   globalThis.fetch = async (path, options) => {
     calls.push({ path, options }); if (path.endsWith('/fawe-string')) return command();
     return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }));
   };
   assert.equal(await copySchematicStringAction(id), true);
-  assert.ok(globalThis.__retrievalMessages.some(item => item.type === 'success'));
+  assert.equal(globalThis.__retrievalMessages.some(item => item.type === 'success'), false);
   t.mock.timers.tick(4999); await drain(); assert.deepEqual(warnings(), []);
   t.mock.timers.tick(1); await drain(); t.mock.timers.tick(500); await drain();
   assert.equal(calls.filter(call => call.options.method === 'POST').length, 2);

@@ -10,7 +10,40 @@ Build upon the existing frontend and backend functionality. Inspect the current 
 
 Implement the tag data model, management page, and existing data-entry integrations first. The reviewed [tag implementation plan](../../mc-schematic-manager-server/docs/plans/studio-tags.md) defines this first implementation phase; its [adversarial review](../../mc-schematic-manager-server/docs/plans/studio-tags-adversarial-review.md) records the required safeguards and verification.
 
-## Implementation status — 2026-12-08
+## Follow-up status — 2026-12-10
+
+**Implemented locally:** [Background batch uploads](plans/background-batch-uploads.md) now run from the app shell with hidden rendering, navbar progress before the bell, a closable nonmodal progress panel and retained session review. Navigation and closing progress leave the queue running. Completion notifications offer Review uploads. All eight [adversarial findings](plans/background-batch-uploads-adversarial-review.md) have implementation resolutions, including edit/upload request coordination, interaction-safe refresh, honest unconfirmed-save counts, bounded resources and immediate session invalidation.
+
+**Implemented review upgrade:** [Batch upload review](plans/batch-upload-review.md) now uses one compact two-pane modal: Uploaded/Failed lists, selected-only 3D preview and editable details, Previous/Next, explicit failed-item retry, staged deletion/Undo, and Finish committing dirty existing records. Drafts survive closing and navigation; saves continue when closed, with durable navbar progress and partial-failure recovery. Successful initial uploads are already saved; Finish does not reupload them.
+
+**Review usability follow-up:** tags/collections reuse the visible upload-page fields; result groups collapse independently and use colored status text; deletion marks use normal buttons. Completed navbar clicks open review directly, while active uploads use the progress panel. Completion popups show aligned counts and a separate action. Successful Finish removes that batch from the navbar; the control disappears once no batches remain. Failed review saves keep drafts/results for recovery.
+
+**Review-plan audit:** [Eleven findings](plans/batch-upload-review-adversarial-review.md) now have local implementation resolutions: FIFO execution identity/progress, versioned guarded PATCH/DELETE with capability negotiation, studio-scoped memberships, atomic per-item updates, unknown-outcome recovery, closable commit progress, personal-view refresh, bounded retry resources and plain-text name round-tripping. Build, changed-module lint, review/queue/refresh/network units, 46 review browser checks, existing batch/background/selection/metadata regressions and isolated DB guard/personal-write tests passed. Backend restart/deployment is required to enable new review mutations; no migration is required. No deployment or live-provider assessment was performed.
+
+**Upload failure follow-up:** the local `OPENAI_SCHEMATIC_MODEL=gpt-4o-mini` override took precedence over `OPENAI_MODEL=gpt-6-luna`; the schematic-specific override is now Luna too. A read-only provider lookup confirms this key can access `gpt-6-luna`, but does not establish successful image generation or resolved rate limits. Backend throttling now forwards provider Retry-After seconds/date (or retry-after-ms), with a 60-second fallback; new safe diagnostics include request/token limits. Confirmed `SCHEMATIC_DUPLICATE` responses terminate without retry, and retry text has its own progress row. Backend restart is required to pick up model configuration and handler changes.
+
+- Batch uploads now run sequentially from Library/collection drops and multi-file selection/drop on the upload page/modal. Each file gets at most two attempts: one initial attempt and one retry. A second failure is listed while later files continue; successful saves are retained. Save retries reuse generated details/thumbnail payloads. Known uncertain-save IDs are checked before repeating a write. Generation rate limits honor `Retry-After` (with a conservative fallback); backend CORS now exposes that header.
+- Successful batch items save automatically, then offer two-pane end-of-batch review. Completion reports uploaded, failed, unconfirmed and unprocessed counts with per-file reasons. Initial transient failures get one automatic retry; confirmed duplicates and permanent validation/configuration failures stop immediately. Explicit review Retry schedules one new FIFO attempt while preserving cooldowns. Stop after current file finishes its whole attempt without another retry and cancels pending work present at that action; later work remains unaffected. Account/logout/credential changes stop processing. Queue state and review drafts survive SPA navigation within the current authenticated session; reload/tab closure discards unfinished work. AI failures or missing valid tags cannot bypass existing upload validation.
+
+- AI capture budget follow-up: upload-page and global-drop modal layouts previously produced different image sizes (440×278 versus 744×744 in the same 985px/DPR-1 browser comparison). AI captures now have a 512px maximum edge across all entry points, limiting modal/display-dependent image input; saved thumbnails retain their original capture resolution. Browser regressions cover page, Library drop and collection drop, exactly one generation request per file, three bounded views and camera preservation. Live-provider rate-limit resolution has not been independently verified.
+
+- Global Library file drops open the existing single-file review modal with the dropped `.schem`/`.schematic` already selected. Drops while browsing a regular collection preselect that collection, and the user can remove/change it before saving. Library and personal views start without a collection. This user-approved behavior supersedes the earlier no-implicit-assignment direction. Existing asset drags and open dialogs retain their own handlers; folders and unsupported single-file drops are rejected without replacing drafts. Multi-file drops use the batch workflow above.
+
+- Direct asset URLs now open the existing 3D preview at `/library/schematics/:schematicId`. Copy link is available in card menus, row actions and the preview. Back/Forward preserves an originating Library/collection workspace; direct links return to Library on close and survive login.
+- The 3D preview now offers permission-gated **Get schematic**, using the existing FAWE clipboard and successful-retrieval recording flow without closing the preview.
+- Existing schematic descriptions can now be edited or cleared in the edit modal; failed saves preserve the draft.
+- Favorites/Frequently Used implementation is complete. The user reports it works correctly; previous rollout/acceptance wording recorded limits of the earlier audit, not known missing code. Production deployment was not independently checked here and is not an outstanding feature implementation task.
+- The user accepts current AI upload quality. No further live-provider quality assessment is requested.
+
+**Follow-up verification:** production build; 36 mocked desktop/mobile asset-link, preview-retrieval and description browser checks (including login and expired sessions); existing preview-cache and selection browser regressions; personal/retrieval, metadata-draft, Library and selection unit suites; and `git diff --check` passed. Focused lint passed for routing/link/auth/store/card/row/collection changes. The renderer modal, schematic editor and Browse Schematics retain their pre-existing hook lint findings, confirmed against HEAD. No deployment or live-provider assessment was performed.
+
+**Batch follow-up verification:** production build, focused lint, 9 batch pipeline unit cases, 20 mocked batch browser checks and 28 single-file drop browser checks passed, along with existing AI upload page/modal browser checks and metadata/personal/retrieval/preview unit suites. Batch checks cover exactly one retry, continued processing after permanent save/generation failures, cached preparation on save retry, collection payloads, mobile multi-selection, review access, cancellation and known uncertain-save recovery. Backend syntax and whitespace checks passed; no live-provider batch or deployment acceptance was performed.
+
+**Background follow-up verification:** production build, focused queue/integration lint, queue/network/pipeline/personal/retrieval/preview unit suites, 25 new background browser checks, 20 adapted batch browser checks, and existing selection/AI metadata browser regressions passed. The Upload page retains a pre-existing hook lint finding. Checks cover navigation, append with independent destinations, hidden real-canvas rendering, nonmodal progress, copy during processing, mobile fit, retained review/edit, retry preparation reuse and oversize preflight before file reads. Backend syntax and whitespace checks passed. Restart the API to activate upload capabilities and lean metadata reads; older APIs use a conservative 10 MiB fallback. No live-provider calls or deployment were performed.
+
+**Global-drop verification:** production build, focused Library/upload-modal lint, 30 mocked desktop/mobile browser checks, existing AI/manual upload and asset-selection/drag browser regressions, metadata-draft and Library unit suites, and `git diff --check` passed. Checks include explicit save, failed-upload draft retention, editable collection defaults and submission when collection options fail to load.
+
+## Implementation status — 2026-12-08 (historical audit; follow-up above supersedes resolved gaps)
 
 Audited against the current frontend and sibling backend workspace, including uncommitted changes. **Implemented means present locally; deployment and live OpenAI output quality were not verified in this audit.** Phases 1–2 are complete; Phase 3 is partial; Phase 4 is pending; Phase 5 is substantially implemented for single-file uploads.
 
@@ -62,14 +95,14 @@ The earlier configured-DB audits recorded 70 migrated tags, 31 schematics and 10
 Current stopping point (2026-12-08): Favorites/Frequently Used steps 1–6 implemented locally, including backend services, frontend routes/sidebar/stars, copy acknowledgment and reason-specific refresh coordination. Local activation completed after verified DB/index preparation and API restart. Production deployment and authenticated browser acceptance remain. Direct asset links remain separate work.
 
 - [x] Add capability-gated favorite stars on cards/rows (2.1); card menu access is complete (2.2).
-- [ ] Shareable schematic routes and asset back/forward navigation (3.4–3.5).
-- [ ] Complete production rollout acceptance for personal views (7.1–7.3); all six code steps and local activation are complete.
+- [x] Shareable schematic routes and asset back/forward navigation (3.4–3.5).
+- [x] Personal views (7.1–7.3): implementation and local activation complete; user reports working correctly.
 - [ ] Frequently used tag suggestions (5.4).
 - [ ] Default smart collections with explicit tag rules (6.1).
-- [ ] Library-wide file drops, without implicit current-collection assignment (3.2).
-- [ ] Multi-file upload/review, sequential processing and partial-success behavior (4.9).
+- [x] Library-wide single-file drops, with editable current-collection preselection (3.2).
+- [x] Multi-file upload/review, sequential processing, one retry per failed file and partial-success behavior (4.9).
 - [ ] Stored/displayed dimensions and technical file metadata (8.1–8.2).
-- [ ] Description editing for existing schematics, completing the manual-correction lifecycle (4.5).
+- [x] Description editing for existing schematics, completing the manual-correction lifecycle (4.5).
 - [ ] Separately plan AI-assisted subcollection organization (6.2, deferred).
 
 ## 1. Application structure and navigation
@@ -124,7 +157,7 @@ Keep copying the schematic's FAWE load command as an immediately accessible prim
 
 Retrieving a schematic should require as little interaction as possible.
 
-### 3.2 Global drag-and-drop upload — Pending
+### 3.2 Global drag-and-drop upload — Complete (single file)
 
 Allow users to drop schematic files directly into the library workspace to initiate uploading, without first navigating to the upload page or opening the upload modal.
 
@@ -136,13 +169,13 @@ Allow users to drag existing schematic cards or rows onto collections in the fol
 
 The original add-only requirement was superseded by the sidebar transfer plan: Library drops add; collection drops move the source membership; Alt/Option-drop and explicit Add retain it. Preserve all unrelated memberships and never duplicate the underlying file.
 
-### 3.4 Direct asset links — Pending
+### 3.4 Direct asset links — Complete
 
 Give individual schematics shareable URLs. Coworkers should be able to open a shared link and directly access the corresponding schematic, subject to existing studio access restrictions.
 
-### 3.5 Back and forward navigation — Partial
+### 3.5 Back and forward navigation — Complete
 
-**Status detail:** collection route history works. Asset-opening routes/history remain pending.
+**Status detail:** collection and asset-preview history work. Closing a preview opened within the app returns to the preserved workspace; closing a directly opened asset returns to Library.
 
 Support browser back and forward navigation when moving between collections and opening assets. Navigation should behave naturally, similarly to a file explorer.
 
@@ -208,13 +241,15 @@ If AI analysis fails, users must still be able to manually enter a name and opti
 
 AI availability must not become a requirement for uploading.
 
-### 4.9 Batch uploads — Pending
+### 4.9 Batch uploads — Complete
 
 Allow users to select or drop multiple schematic files in a single upload operation.
 
-Apply the automatic thumbnail and AI metadata functionality to each schematic individually, allowing users to review and adjust the generated information before saving.
+Apply automatic thumbnail and AI metadata generation to each schematic individually. Batch items save automatically when valid, then users can review/edit successful uploads at the end. Retry each failed file once; after the second failure continue to the next item and include the file and reason in the final report.
 
 Respect the existing backend upload concurrency restrictions. Preserve successfully uploaded assets if another file fails.
+
+Uploads run in a session-scoped app-level queue. Users can navigate, close progress and add later batches with independent destination snapshots. The navbar shows progress; completion offers review without opening it automatically. Reload/tab closure stops unfinished work. See the [implemented background-upload plan](plans/background-batch-uploads.md).
 
 ## 5. Tag system overhaul
 
@@ -358,10 +393,10 @@ The selected functionality above defines the scope of this overhaul. Do not intr
 
 The following considerations resolve dependencies between selected and excluded functionality:
 
-- **Batch uploads:** Implement batch processing using the existing upload infrastructure, processing files sequentially where necessary. Basic upload feedback is expected, but a dedicated background queue, retry system or folder importer is not required.
+- **Batch uploads (updated 2026-12-10):** Reuse existing upload infrastructure with a sequential in-app background queue, one retry per file, nonmodal navbar progress and retained review. Persisted/server-side jobs and folder importing remain outside scope.
 - **Existing tags:** Perform the one-time additive migration in section 5.6, preserving existing assignments and original string fields. A user-facing migration feature, destructive cleanup, semantic merging, and forced manual retagging remain outside scope.
 - **Smart collections:** Because tags are flat rather than hierarchical, define each default smart collection using appropriate explicit tag-matching rules.
-- **Drag-and-drop uploads:** Do not automatically assign the current collection during uploads. Collection assignment should remain a deliberate user choice.
+- **Drag-and-drop uploads (updated 2026-12-10):** Dropping a schematic while a regular collection is open preselects that collection in the upload review. Users may remove/change it before saving. Library and personal views do not preselect a collection.
 - **Drag-and-drop organization:** Support adding schematics to regular collections. Smart collections are rule-based and should not accept manual membership changes.
 - **Existing previews:** Preserve the current interactive 3D preview functionality. A new inspector panel, integrated browser preview or fullscreen viewer is not required.
 - **Existing library access:** Preserve access to all existing schematics within the unified workspace without requiring a new All Assets system folder.
@@ -379,7 +414,7 @@ The following features are intentionally excluded from the current overhaul:
 - Keyboard shortcut system
 - Multi-selection and bulk metadata editing
 - Automatic collection covers
-- Folder imports and dedicated background upload queues
+- Folder imports and persisted/server-side background upload queues
 - Filename-based automatic naming
 - Grouped or hierarchical tags
 - Tag aliases, semantic tag merging and request workflows
@@ -423,14 +458,14 @@ Basic validation, existing access restrictions and compatibility with existing d
 - [x] Navigation history
 - [x] Remember last opened collection
 
-### Phase 3 — Browsing and everyday usability — Partial
+### Phase 3 — Browsing and everyday usability — Complete
 
 - [x] Redesigned schematic cards — visual/copy redesign and capability-gated favorites access implemented locally
 - [x] Card context menus — right-click, keyboard and touch-visible ⋯ beside 3D preview; rows retain direct buttons
 - [x] One-click command copying improvements
-- [ ] Direct asset links and asset navigation history
+- [x] Direct asset links and asset navigation history
 - [x] Drag-and-drop collection organization — default move; Alt/Option or explicit Add preserves source
-- [ ] Favorites and frequently used assets
+- [x] Favorites and frequently used assets
 
 ### Phase 4 — Organization conveniences — Pending
 
@@ -440,17 +475,17 @@ Basic validation, existing access restrictions and compatibility with existing d
 ### Phase 5 — Automated uploads — Partial (single-file automation implemented)
 
 - [x] Simplified upload workflow
-- [ ] Global drag-and-drop uploads
+- [x] Global drag-and-drop uploads
 - [x] Automatic thumbnail generation
 - [x] Custom camera capture
 - [x] Multi-angle AI captures
 - [x] AI-generated names, descriptions, and tag suggestions in upload page/modal
 - [x] AI suggestions restricted to existing studio tags
 - [x] Optional custom thumbnail upload
-- [ ] Description editing for existing schematics
+- [x] Description editing for existing schematics
 - [x] Manual overrides and fallback behavior
 - [ ] Basic schematic metadata
-- [ ] Batch uploads
+- [x] Batch uploads
 
 ## Final direction
 

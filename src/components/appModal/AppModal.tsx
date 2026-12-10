@@ -10,6 +10,7 @@ type AppModalProps = {
   busy?: boolean;
   closeLabel?: string;
   size?: ModalProps["size"];
+  className?: string;
 };
 
 export default function AppModal({
@@ -20,6 +21,7 @@ export default function AppModal({
   busy = false,
   closeLabel,
   size,
+  className,
 }: AppModalProps) {
   return (
     <Modal
@@ -42,7 +44,7 @@ export default function AppModal({
         "aria-label": closeLabel ?? `Close ${title.toLowerCase()}`,
       }}
       classNames={{
-        root: "app-modal",
+        root: ["app-modal", className].filter(Boolean).join(" "),
         content: "app-modal__content",
         header: "app-modal__header",
         title: "app-modal__title-slot",
