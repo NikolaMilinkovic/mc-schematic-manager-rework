@@ -20,6 +20,9 @@ import SchematicAssetRoute from "./pages/library/SchematicAssetRoute";
 import { schematicBackground, loginReturnPath } from "./lib/schematicLinks";
 import UploadQueueHost from "./components/uploads/UploadQueueHost";
 import Tags from "./pages/tags/Tags";
+import PlatformLibrary from "./pages/projects/PlatformLibrary";
+import { ProjectSchematicRedirect } from "./pages/projects/ProjectSchematicRedirect";
+import { loadPlatformCapabilities } from "./store/platform_store";
 
 type StackGuardProps = {
   redirectTo: string;
@@ -63,6 +66,9 @@ function UnauthenticatedStack() {
 }
 
 function AuthenticatedLayout() {
+  const user = useUserStore((state) => state.activeUser);
+  const epoch = useUserStore((state) => state.sessionEpoch);
+  useEffect(() => { void loadPlatformCapabilities(); }, [user, epoch]);
   return (
     <>
       <Navbar />
@@ -145,6 +151,9 @@ function App() {
             <Route path="/library/favorites" element={<Library view="favorites" />} />
             <Route path="/library/frequently-used" element={<Library view="frequently-used" />} />
             <Route path="/library/collections/:id" element={<Library />} />
+            <Route path="/projects" element={<Navigate to="/library" replace />} />
+            <Route path="/projects/:projectId" element={<ProjectSchematicRedirect />} />
+            <Route path="/projects/:projectId/schematics" element={<PlatformLibrary />} />
             <Route
               path="/collections"
               element={<Navigate to="/library" replace />}

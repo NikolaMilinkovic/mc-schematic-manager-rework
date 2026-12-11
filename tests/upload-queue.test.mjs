@@ -37,6 +37,21 @@ test('global FIFO, atomic claims and immutable destinations across batches', () 
   queue.finishUpload(first.id, first.attempt, { schematic: { _id: 'saved' } });
   assert.equal(queue.claimUpload().filename, 'two.schem');
 });
+test('project destination stays captured across later batches and navigation', () => {
+  const project = 'a'.repeat(24);
+  queue.enqueueUploadBatch(files('project.schem'), [], project);
+  queue.enqueueUploadBatch(files('independent.schem'), [], null);
+  queue.enqueueUploadBatch(files('legacy.schem'), []);
+  const batches = state().batches;
+  assert.equal(batches[0].projectId, project);
+  assert.equal(batches[1].projectId, null);
+  assert.equal(Object.hasOwn(batches[2], 'projectId'), false);
+  const active = queue.claimUpload();
+  assert.equal(state().batches.find(batch => batch.id === active.batchId).projectId, project);
+  queue.finishUpload(active.id, active.attempt, { error: 'temporary', retryAfterMs: -1 });
+  queue.claimUpload();
+  assert.equal(state().batches[0].projectId, project);
+});
 test('one retry, stale callback rejection and terminal resource cleanup', () => {
   queue.enqueueUploadBatch(files('one.schem', 'later.schem'), []);
   const first = queue.claimUpload();

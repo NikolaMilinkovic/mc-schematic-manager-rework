@@ -393,3 +393,36 @@ Source review covered the theme/global modules, active browse/collection/tag/upl
 A local read-only browser audit used mocked API data at 1280×800 and 390×844. Browse and tag rows matched: surface 65%, default 1px border, 6px radius, `8px 10px` padding, 12px gap. Tags scrolled 250px while controls stayed fixed, with no desktop horizontal overflow. Collection page entrance animation computed to `none` under reduced motion. No page errors occurred. This was a representative audit, not an exhaustive light-mode/accessibility review or Phase 2 verification.
 
 Before an overhaul UI change, identify the matching component and recipe here. After the change, compare against Browse Schematics in desktop/mobile layouts and check default/hover/focus/loading/error states plus intended scrolling. Extend this file when an accepted reusable pattern changes; keep isolated inconsistencies separate from the shared design.
+
+
+Experimental platform navigation follows the original Library controls: parent
+sections/projects toggle with animated children and rotating chevrons; asset leaves
+navigate. Hover outlines stay neutral rather than painting a full accent surface.
+Collapsed icons fit the shared rail and open hover/click menus with nested project
+choices. Project creation/edit/deletion use sidebar context menus (keyboard/touch
+alternatives included), AppModal field classes and ActionConfirmModal for deletion.
+No project landing/Overview or global project filter is shown. Breadcrumb text uses
+the existing emerald palette. Project upload destinations reuse field/combobox recipes
+and sit below the 3D preview. A temporary header reference toggle restores the original
+schematic workspace without changing asset organization. Row favorite controls share
+neutral outlined action surfaces and the card view’s filled yellow favorite star.
+
+Experimental project rows omit ellipsis controls and fill the available width.
+Right-clicking blank sidebar space or ordinary navigation rows opens New Project;
+project context menus retain Edit/Delete. Project editors use Upload’s fade-down
+entrance and honor reduced-motion preferences.
+
+Projects use the existing 14px outlined pin icon/accent and context Pin to top /
+Unpin actions. Pin changes are optimistic with silent success and error recovery.
+A shared-style search input precedes the Projects branch in its own divided
+section. The collapsed flyout puts New Project above search/results. Library’s
+navbar underline includes project asset routes and remembered project locations.
+
+Nested project flyouts order Edit and Delete first, then pin/recovery controls,
+then the shared horizontal menu divider and asset-type links. The outer Projects
+flyout keeps New Project first and its divider before search/project rows.
+
+Sidebar context menus include Collapse all for every actor. It closes global and
+project branches without changing the current asset page, using a saved closed
+default so later-loaded projects also stay folded. The closed experimental rail
+centers its expand chevron over the icon column with its bounds inside the panel.

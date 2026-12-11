@@ -4,9 +4,12 @@ export type StudioUserPermissions = {
   schematic: Record<string, boolean>;
   collection: Record<string, boolean>;
   profile: Record<string, boolean>;
+  project?: Record<string, boolean>;
 };
 
 export type StudioManagedUser = {
+  _id?: string;
+  project_permission_revision?: number;
   custom_id: string;
   username: string;
   password: string;

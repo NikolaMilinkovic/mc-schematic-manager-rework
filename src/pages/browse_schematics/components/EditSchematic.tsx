@@ -35,6 +35,7 @@ type SchematicCollectionsResponse = {
 };
 
 type EditSchematicProps = {
+  hideCollections?: boolean;
   opened: boolean;
   schematic: Schematic | null;
   onClose: () => void;
@@ -142,6 +143,7 @@ function EditSchematic({
   schematic,
   onClose,
   onUpdated,
+  hideCollections = false,
 }: EditSchematicProps) {
   const collectionsList = useCollectionsStore(
     (state) => state.collectionOptions,
@@ -169,8 +171,8 @@ function EditSchematic({
       return;
     }
 
-    void fetchCollectionOptions();
-  }, [fetchCollectionOptions, opened, schematic]);
+    if (!hideCollections) void fetchCollectionOptions();
+  }, [fetchCollectionOptions, opened, schematic, hideCollections]);
 
   useEffect(() => {
     if (!opened || !schematic) {
@@ -202,12 +204,12 @@ function EditSchematic({
       }
     }
 
-    loadCollections();
+    if (!hideCollections) void loadCollections();
 
     return () => {
       canceled = true;
     };
-  }, [opened, schematic]);
+  }, [opened, schematic, hideCollections]);
 
   function handleClose() {
     if (isSubmitting) {
@@ -260,8 +262,10 @@ function EditSchematic({
       formData.append("tag_ids", JSON.stringify(normalizedTags));
       formData.append("schematicName", normalizedName);
       formData.append("description", description.trim());
-      formData.append("updatedCollections", JSON.stringify(updatedCollections));
-      formData.append("removedCollections", JSON.stringify(removedCollections));
+      if (!hideCollections) {
+        formData.append("updatedCollections", JSON.stringify(updatedCollections));
+        formData.append("removedCollections", JSON.stringify(removedCollections));
+      }
 
       if (schematicFile) {
         formData.append("schematicFile", schematicFile);
@@ -375,7 +379,7 @@ function EditSchematic({
 
           <TagsInput tags={tags} setTags={setTags} />
 
-          {isFetchingCollections ? (
+          {!hideCollections && (isFetchingCollections ? (
             <div className="edit-schematic__collections-loading">
               <Loader size="xs" />
               <Text
@@ -391,7 +395,7 @@ function EditSchematic({
               currentCollectionsData={initialCollections}
               updateSchematicCollections={setSelectedCollections}
             />
-          )}
+          ))}
 
           <FileInput
             file={schematicFile}

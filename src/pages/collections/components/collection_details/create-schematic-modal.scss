@@ -71,6 +71,8 @@
     gap: 0.75rem;
   }
 
+  &__preview-column { min-width: 0; }
+
   &__preview-btn {
     width: 100%;
   }

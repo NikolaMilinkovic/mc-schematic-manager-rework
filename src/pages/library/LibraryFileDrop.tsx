@@ -7,9 +7,9 @@ import { refreshSchematicWorkspace } from "../../lib/schematicBulkActions";
 import { enqueueUploadBatch } from "../../store/upload_queue_store";
 import { SCHEMATIC_DRAG_TYPE } from "./schematicDragContext";
 
-type UploadDraft = { files: File[]; collection?: Collection };
+type UploadDraft = { files: File[]; collection?: Collection; projectId?: string | null };
 
-export default function LibraryFileDrop({ collection }: { collection?: Collection }) {
+export default function LibraryFileDrop({ collection, projectId, flat = false }: { collection?: Collection; projectId?: string | null; flat?: boolean }) {
   const location = useLocation();
   const [dragLocation, setDragLocation] = useState<string | null>(null);
   const [draft, setDraft] = useState<UploadDraft | null>(null);
@@ -59,11 +59,12 @@ export default function LibraryFileDrop({ collection }: { collection?: Collectio
         return;
       }
       if (files.length > 1) {
-        enqueueUploadBatch([...files], collectionId && collectionName ? [{ collection_id: collectionId, collection_name: collectionName }] : []);
+        enqueueUploadBatch([...files], collectionId && collectionName ? [{ collection_id: collectionId, collection_name: collectionName }] : [], projectId);
         return;
       }
       setDraft({
         files: [...files],
+        projectId,
         collection: collectionId && collectionName
           ? { collection_id: collectionId, collection_name: collectionName }
           : undefined,
@@ -86,7 +87,7 @@ export default function LibraryFileDrop({ collection }: { collection?: Collectio
       window.removeEventListener("blur", clear);
       window.removeEventListener("keydown", escape);
     };
-  }, [location.key, collectionId, collectionName]);
+  }, [location.key, collectionId, collectionName, projectId]);
 
   return <>
     {dragLocation === location.key && !draft && (
@@ -97,6 +98,8 @@ export default function LibraryFileDrop({ collection }: { collection?: Collectio
       </div>
     )}
     {draft && <CreateSchematicModal
+      projectId={draft.projectId}
+      hideCollections={flat}
       opened
       initialFile={draft.files[0]}
       preselectedCollection={draft.collection}

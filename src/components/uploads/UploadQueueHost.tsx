@@ -26,7 +26,7 @@ function UploadWorker({ job, maxBytes }: { job: UploadJob; maxBytes: number }) {
       await fingerprintUpload(job.id, job.attempt);
       signal.throwIfAborted();
       const result = await uploadBatchItem(runtime.file, preview.current, batch.collections, signal,
-        stage => setUploadStage(job.id, job.attempt, stage), runtime.savedId, runtime.prepared);
+        stage => setUploadStage(job.id, job.attempt, stage), runtime.savedId, runtime.prepared, batch.projectId);
       if (!signal.aborted) finishUpload(job.id, job.attempt, result);
     } catch (error) {
       if (signal.aborted) return;

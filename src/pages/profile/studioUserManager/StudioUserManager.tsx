@@ -14,6 +14,8 @@ import type {
   StudioUserPermissions,
 } from "./components/types";
 import "./studioUserManager.scss";
+import ProjectPermissions from "../../projects/ProjectPermissions";
+import { usePlatformStore } from "../../../store/platform_store";
 
 type ProfileUser = {
   _id?: string;
@@ -77,6 +79,8 @@ function normalizeStudioUser(user: StudioManagedUser): StudioManagedUser {
   const inputPermissions = user.permissions ?? basePermissions;
 
   return {
+    _id: user._id,
+    project_permission_revision: user.project_permission_revision ?? 0,
     custom_id: user.custom_id || crypto.randomUUID(),
     username: user.username ?? "",
     password: user.password ?? "",
@@ -89,6 +93,7 @@ function normalizeStudioUser(user: StudioManagedUser): StudioManagedUser {
       url: "https://res.cloudinary.com/dm7ymtpki/image/upload/v1717774667/mc-schematic-manager-images/xbcldkvm8tpj3dri4jgg.jpg",
     },
     permissions: {
+      project: toBooleanRecord(inputPermissions.project),
       schematic: {
         ...basePermissions.schematic,
         ...toBooleanRecord(inputPermissions.schematic),
@@ -126,6 +131,7 @@ function createDefaultStudioUser(parentUserId: string): StudioManagedUser {
 }
 
 function StudioUserManager() {
+  const projectCatalog = usePlatformStore((state) => state.catalog);
   const activeUserRaw = useUserStore(selectActiveUser);
   const setActiveUser = useUserStore((state) => state.setActiveUser);
   const activeUser = useMemo(
@@ -353,6 +359,18 @@ function StudioUserManager() {
           />
         )}
 
+        {projectCatalog && activeUserRaw?.role === "owner" && studioUsers.map(user => (
+          <ProjectPermissions
+            key={`${user.custom_id}:${user.project_permission_revision ?? 0}`}
+            user={user}
+            onReload={() => void loadStudioUsers()}
+            onSaved={(permissions, revision) => setStudioUsers(current => current.map(row =>
+              row.custom_id === user.custom_id
+                ? { ...row, project_permission_revision: revision, permissions: { ...row.permissions, project: permissions } }
+                : row,
+            ))}
+          />
+        ))}
         <Group
           justify="flex-end"
           gap="sm"

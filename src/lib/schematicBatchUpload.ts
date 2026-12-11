@@ -10,6 +10,8 @@ import { useTagsStore } from "../store/tags_store";
 
 export function uploadSummary(value: Schematic): Schematic {
   return { _id: value._id, name: value.name, description: value.description,
+    ...(value.project_id !== undefined ? { project_id: value.project_id } : {}),
+    ...(value.__v !== undefined ? { __v: value.__v } : {}),
     tags: value.tags ?? [], tag_ids: value.tag_ids ?? [], created_at: value.created_at,
     original_file_name: value.original_file_name };
 }
@@ -33,6 +35,7 @@ export async function uploadBatchItem(
   report: (stage: string) => void,
   savedId?: string,
   cached?: PreparedBatchUpload,
+  projectId?: string | null,
 ): Promise<{ schematic: Schematic; warnings: string[] }> {
   signal.throwIfAborted();
   // A previous response may have reported an uncertain commit with its asset ID.
@@ -87,6 +90,7 @@ export async function uploadBatchItem(
     form.append("description", details.description.trim());
     form.append("tag_ids", JSON.stringify(tagIds));
     form.append("collectionsList", JSON.stringify(collections));
+    if (projectId !== undefined) form.append("project_id", projectId ?? "null");
     form.append("image", image);
     form.append("blurHash", blurHash);
     form.append("blurHashWidth", String(width));
@@ -96,6 +100,7 @@ export async function uploadBatchItem(
       tags: useTagsStore.getState().tags.filter(tag => tagIds.includes(tag._id)).map(tag => tag.name),
       tag_ids: tagIds, original_file_name: file.name, created_at: new Date().toISOString(),
       blur_hash: { hash: blurHash, width, height },
+      ...(projectId !== undefined ? { project_id: projectId, __v: 0 } : {}),
     } };
   }
   report("Uploading");

@@ -44,6 +44,15 @@ test('batch sends existing upload fields and preserves explicit collection assig
   assert.equal(form.get('description'), details.description);
   assert.equal(result.schematic.image, undefined, 'Do not retain full thumbnail bytes in completed queue records');
 });
+for (const projectId of ['a'.repeat(24), null]) {
+  test(`batch captures explicit project destination: ${projectId}`, async () => {
+    const result = await uploadBatchItem(file, preview, [], signal(), () => {}, undefined, undefined, projectId);
+    assert.equal(calls[1].body.get('project_id'), projectId ?? 'null');
+    assert.equal(calls[1].body.get('collectionsList'), '[]');
+    assert.equal(result.schematic.project_id, projectId);
+    assert.equal(result.schematic.__v, 0);
+  });
+}
 test('save retry reuses prepared form without another AI request or capture', async () => {
   const original = globalThis.__batchFetch;
   let fail = true;

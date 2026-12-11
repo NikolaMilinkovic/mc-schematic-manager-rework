@@ -22,8 +22,12 @@ import FileInput from "../../../upload_schematics/components/fileInput/FileInput
 import ImgInput from "../../../upload_schematics/components/imgInput/ImgInput";
 import TagsInput from "../../../upload_schematics/components/tagsInput/TagsInput";
 import "./create-schematic-modal.scss";
+import ProjectDestination from "../../../projects/ProjectDestination";
+import { loadProjects, platformIdentity } from "../../../../store/platform_store";
 
 type CreateSchematicModalProps = {
+  projectId?: string | null;
+  hideCollections?: boolean;
   opened: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -57,6 +61,8 @@ function CreateSchematicModal({
   onSuccess,
   preselectedCollection,
   initialFile,
+  projectId,
+  hideCollections = false,
 }: CreateSchematicModalProps) {
   const collectionsList = useCollectionsStore(
     (state) => state.collectionOptions,
@@ -80,6 +86,7 @@ function CreateSchematicModal({
   const [schematicFile, setSchematicFile] = useState<File | null>(initialFile ?? null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [destination, setDestination] = useState(projectId ?? "none");
   const previewRef = useRef<SchematicRendererInlineHandle>(null);
   const {
     schematicName, setSchematicName, tags, setTags, description, setDescription,
@@ -91,8 +98,9 @@ function CreateSchematicModal({
       return;
     }
 
-    void fetchCollectionOptions();
-  }, [fetchCollectionOptions, opened]);
+    if (!hideCollections) void fetchCollectionOptions();
+    else void loadProjects();
+  }, [fetchCollectionOptions, opened, hideCollections]);
 
   function resetForm() {
     resetMetadata();
@@ -119,7 +127,7 @@ function CreateSchematicModal({
 
   function startBatch(files: File[]) {
     if (isSubmitting) return;
-    if (enqueueUploadBatch(files, selectedCollections)) handleClose();
+    if (enqueueUploadBatch(files, hideCollections ? [] : selectedCollections, hideCollections ? destination === "none" ? null : destination : undefined)) handleClose();
   }
 
   function routeDroppedFile(files: FileList) {
@@ -136,6 +144,7 @@ function CreateSchematicModal({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSubmitting) return;
+    const account = platformIdentity();
 
     const normalizedName = schematicName.trim();
     const normalizedTags = uniqueTags(tags);
@@ -192,13 +201,17 @@ function CreateSchematicModal({
       formData.append("tag_ids", JSON.stringify(normalizedTags));
       formData.append("schematicName", normalizedName);
       formData.append("description", description);
-      formData.append("collectionsList", JSON.stringify(selectedCollections));
+      formData.append("collectionsList", JSON.stringify(hideCollections ? [] : selectedCollections));
+      if (hideCollections) formData.append("project_id", destination === "none" ? "null" : destination);
+
+      if (account !== platformIdentity()) return;
 
       const response = await customFetch<SchematicWriteResponse>(
         "/schematics/upload",
         "POST",
         formData,
       );
+      if (account !== platformIdentity()) return;
 
       if (response.status === 201) {
         notifySchematicSaved(response.data, "Schematic uploaded successfully!");
@@ -315,12 +328,12 @@ function CreateSchematicModal({
             </Text>
 
             <TagsInput tags={tags} setTags={setTags} />
-            <CollectionsPicker
+            {!hideCollections && <CollectionsPicker
               label="Collections"
               collectionsData={collectionOptions}
               currentCollectionsData={preselectedCollections}
               updateSchematicCollections={setSelectedCollections}
-            />
+            />}
             <SchematicMetadataStatus
               status={status}
               error={error}
@@ -339,6 +352,7 @@ function CreateSchematicModal({
             </Button>
           </Stack>
 
+          <Stack gap="md" className="create-schematic-modal__preview-column">
           <SchematicRendererInline
             ref={previewRef}
             onReady={onPreviewReady}
@@ -346,6 +360,8 @@ function CreateSchematicModal({
             schematicFile={schematicFile}
             schematicName={displaySchematicName}
           />
+          {hideCollections && <ProjectDestination value={destination} onChange={setDestination} disabled={isSubmitting} />}
+          </Stack>
         </div>
       </form>
     </Modal>

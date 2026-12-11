@@ -25,6 +25,8 @@ import type { SchematicSelection } from "./useSchematicSelection";
 import "./schematic-selection.scss";
 
 type Props = {
+  hideCollections?: boolean;
+  extraActions?: React.ReactNode;
   selection: SchematicSelection;
   page: SelectedSchematic[];
   pageLoading: boolean;
@@ -33,6 +35,8 @@ type Props = {
 };
 
 export default function SchematicSelectionToolbar({
+  hideCollections = false,
+  extraActions,
   selection,
   page,
   pageLoading,
@@ -122,7 +126,8 @@ export default function SchematicSelectionToolbar({
             Download ZIP
           </Button>
         )}
-        {permissions?.collection?.edit_collection && (
+        {extraActions}
+        {!hideCollections && permissions?.collection?.edit_collection && (
           <>
             <Button
               variant="default"

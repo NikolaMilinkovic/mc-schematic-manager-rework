@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test:projects": "node --experimental-strip-types --test tests/project-contracts.test.mjs",
+    "test:projects:browser": "node tests/platform-projects-browser.cjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test:preview": "node --experimental-strip-types tests/preview-lifecycle.test.mjs",

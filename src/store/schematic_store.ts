@@ -19,6 +19,8 @@ export type SchematicBlurHash = {
 
 export type Schematic = {
   _id: string;
+  project_id?: string | null;
+  __v?: number;
   name: string;
   description?: string;
   tags: string[];
@@ -38,6 +40,9 @@ export type Schematic = {
 };
 
 type SchematicsState = {
+  projectScope: string | undefined;
+  flat: boolean;
+  setContext: (view: SchematicView, projectScope?: string, flat?: boolean) => void;
   view: SchematicView;
   active: boolean;
   setView: (view: SchematicView) => void;
@@ -97,11 +102,23 @@ function queuePersonalRefetch() {
 }
 
 export const useSchematicsStore = create<SchematicsState>((set, get) => ({
+  projectScope: undefined,
+  flat: false,
+  setContext: (view, projectScope, flat = false) => {
+    const scopeChanged = projectScope !== get().projectScope || flat !== get().flat;
+    if (scopeChanged || view !== get().view) {
+      latestSchematicRequest++;
+      set({
+        view, projectScope, flat, schematics: [], totalCount: 0, currentPage: 1,
+        ...(scopeChanged ? { searchTerm: "", selectedTags: [], selectedCollectionIds: [] } : {}),
+      });
+    }
+    set({ active: true });
+  },
   view: "library",
   active: false,
   setView: (view) => {
-    if (view !== get().view) { latestSchematicRequest++; set({ view, schematics: [], totalCount: 0, currentPage: 1 }); }
-    set({ active: true });
+    get().setContext(view);
   },
   schematics: [],
   searchTerm: "",
@@ -134,6 +151,8 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
       pageSize,
       currentPage,
       view,
+      projectScope,
+      flat,
     } = get();
     let targetPage = page ?? currentPage;
     requestedPage = targetPage;
@@ -148,6 +167,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         pageSize: String(pageSize),
       });
       if (view !== "library") params.set("view", view);
+      if (projectScope !== undefined) params.set("project", projectScope);
       if (retained?.length) {
         params.set("ids", retained.map((item) => item._id).join(","));
         params.set("page", "1");
@@ -161,7 +181,7 @@ export const useSchematicsStore = create<SchematicsState>((set, get) => ({
         params.set("tag_ids", selectedTags.join(","));
       }
 
-      if (selectedCollectionIds.length > 0) {
+      if (!flat && selectedCollectionIds.length > 0) {
         params.set("collections", selectedCollectionIds.join(","));
       }
 

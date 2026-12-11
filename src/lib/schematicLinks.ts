@@ -10,7 +10,8 @@ export function schematicBackground(location: Location): Location | undefined {
   const background = location.state?.schematicBackground as Location | undefined;
   if (
     background &&
-    /^\/library(?:\/(?:collections\/[^/]+|favorites|frequently-used))?$/.test(background.pathname)
+    (/^\/library(?:\/(?:collections\/[^/]+|favorites|frequently-used))?$/.test(background.pathname) ||
+      /^\/projects\/[a-f\d]{24}\/schematics$/i.test(background.pathname))
   ) return background;
 }
 

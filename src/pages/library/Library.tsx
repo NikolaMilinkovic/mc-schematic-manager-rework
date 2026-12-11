@@ -58,6 +58,10 @@ import type { SchematicView } from "../../store/schematic_store";
 import { rememberedLibraryLocation, personalViewTitle } from "./libraryLocation";
 import { usePersonalWorkspace } from "./usePersonalWorkspace";
 import { refreshSchematicWorkspace } from "../../lib/schematicBulkActions";
+import PlatformLibrary from "../projects/PlatformLibrary";
+import { usePlatformStore } from "../../store/platform_store";
+import WorkspaceViewToggle from "../projects/WorkspaceViewToggle";
+import { useWorkspaceView } from "../../store/workspace_view_store";
 
 export function LegacyCollectionRedirect() {
   const { id } = useParams();
@@ -68,6 +72,14 @@ export function LegacyCollectionRedirect() {
 export default function Library({ restore = false, view = "library" }: { restore?: boolean; view?: SchematicView }) {
   const epoch = useLibraryStore((state) => state.accountEpoch);
   const account = useUserStore((state) => state.activeUser);
+  const platform = usePlatformStore((state) => state.projectsEnabled);
+  const platformStatus = usePlatformStore((state) => state.status);
+  const legacy = useWorkspaceView((state) => state.legacy);
+  const { id } = useParams();
+  if (!id && (platformStatus === "idle" || platformStatus === "loading")) return <Loading />;
+  if (!id && platform && !legacy) {
+    return <PlatformLibrary key={`${String(account?._id)}:${epoch}`} restore={restore} view={view} />;
+  }
   return (
     <SchematicDragProvider key={`${String(account?._id)}:${epoch}`}>
       <LibraryWorkspace restore={restore} systemView={view} />
@@ -344,6 +356,7 @@ function LibraryWorkspace({ restore, systemView }: { restore: boolean; systemVie
             </Breadcrumbs>
           </Group>
           <Group gap="xs" className="library__header-actions">
+            <WorkspaceViewToggle />
             {!personal && permissions?.add_collection && (
               <Button
                 variant="subtle"

@@ -21,6 +21,11 @@ close-button recipe. It provides an accessible title, centered layout, and a
 `busy` prop that blocks X, Escape, and backdrop dismissal during writes. Callers
 must also disable or guard any in-body Cancel action.
 
+Conditionally mounted Project editors start closed and open on the next animation
+frame so Mantine runs the same default fade-down entrance as Upload; mounting a
+Modal already open skips that transition. AppModal forwards optional transition
+settings, and Project editors use zero duration for prefers-reduced-motion.
+
 Collection Details, collection editing, New Collection, Move Collection, schematic
 editing and the mobile navbar menu use this shell. Collection navigation
 keeps its desktop sidebar and mobile navigation drawer. Upload/Manage and the

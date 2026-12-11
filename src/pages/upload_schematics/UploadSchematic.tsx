@@ -4,9 +4,12 @@ import {
   type SchematicWriteResponse,
 } from "../../lib/schematicWriteResponse";
 import { useEffect, useRef, useState } from "react";
-import { Button, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Button, Loader, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useSchematicMetadata } from "./useSchematicMetadata";
 import { enqueueUploadBatch } from "../../store/upload_queue_store";
+import { loadProjects, platformIdentity, usePlatformStore } from "../../store/platform_store";
+import ProjectDestination from "../projects/ProjectDestination";
+import { useWorkspaceView } from "../../store/workspace_view_store";
 import SchematicMetadataStatus from "./components/SchematicMetadataStatus";
 import customFetch from "../../lib/custom_fetch";
 import { popupMessage } from "../../lib/popupMessage";
@@ -32,6 +35,11 @@ function fileExt(file: File): string {
 }
 
 function UploadSchematic() {
+  const enabled = usePlatformStore((state) => state.projectsEnabled);
+  const legacy = useWorkspaceView((state) => state.legacy);
+  const flat = enabled && !legacy;
+  const platformStatus = usePlatformStore((state) => state.status);
+  const [destination, setDestination] = useState("none");
   const [isPageEntering, setIsPageEntering] = useState(true);
   const [selectedCollections, setSelectedCollections] = useState<Collection[]>(
     [],
@@ -71,8 +79,10 @@ function UploadSchematic() {
   }, [isPageEntering]);
 
   useEffect(() => {
-    void fetchCollectionOptions();
-  }, [fetchCollectionOptions]);
+    if (platformStatus === "idle" || platformStatus === "loading") return;
+    if (!flat) void fetchCollectionOptions();
+    else void loadProjects();
+  }, [fetchCollectionOptions, flat, platformStatus]);
 
   function resetForm() {
     resetMetadata();
@@ -89,6 +99,7 @@ function UploadSchematic() {
   async function submitSchematic(event: React.FormEvent) {
     event.preventDefault();
     if (isSubmitting) return;
+    const account = platformIdentity();
 
     if (!schematicName.trim()) {
       popupMessage("Please enter a schematic name to continue.", "error");
@@ -148,13 +159,17 @@ function UploadSchematic() {
       formData.append("tag_ids", JSON.stringify(tags));
       formData.append("schematicName", schematicName);
       formData.append("description", description);
-      formData.append("collectionsList", JSON.stringify(selectedCollections));
+      formData.append("collectionsList", JSON.stringify(flat ? [] : selectedCollections));
+      if (flat) formData.append("project_id", destination === "none" ? "null" : destination);
+
+      if (account !== platformIdentity()) return;
 
       const response = await customFetch<SchematicWriteResponse>(
         "/schematics/upload",
         "POST",
         formData,
       );
+      if (account !== platformIdentity()) return;
 
       if (response.status === 201) {
         resetForm();
@@ -175,7 +190,7 @@ function UploadSchematic() {
 
   function startBatch(files: File[]) {
     if (isSubmitting) return;
-    if (enqueueUploadBatch(files, selectedCollections)) resetForm();
+    if (enqueueUploadBatch(files, flat ? [] : selectedCollections, flat ? destination === "none" ? null : destination : undefined)) resetForm();
   }
 
   function routeDroppedFile(files: FileList) {
@@ -199,6 +214,8 @@ function UploadSchematic() {
 
   const displaySchematicName =
     schematicName.trim() || schematicFile?.name || "No schematic selected";
+
+  if (platformStatus === "idle" || platformStatus === "loading") return <Loader />;
 
   return (
     <AuthenticatedPageBackground
@@ -274,11 +291,11 @@ function UploadSchematic() {
                 />
 
                 <TagsInput tags={tags} setTags={setTags} />
-                <CollectionsPicker
+                {!flat && <CollectionsPicker
                   label="Collections"
                   collectionsData={collectionsList}
                   updateSchematicCollections={setSelectedCollections}
-                />
+                />}
                 <SchematicMetadataStatus
                   status={status}
                   error={error}
@@ -300,6 +317,7 @@ function UploadSchematic() {
                   schematicFile={schematicFile}
                   schematicName={displaySchematicName}
                 />
+                {flat && <ProjectDestination value={destination} onChange={setDestination} disabled={isSubmitting} />}
                 <ImgInput
                   file={imageFile}
                   onChange={setImageFile}

@@ -11,6 +11,7 @@ type AppModalProps = {
   closeLabel?: string;
   size?: ModalProps["size"];
   className?: string;
+  transitionProps?: ModalProps["transitionProps"];
 };
 
 export default function AppModal({
@@ -22,6 +23,7 @@ export default function AppModal({
   closeLabel,
   size,
   className,
+  transitionProps,
 }: AppModalProps) {
   return (
     <Modal
@@ -37,6 +39,7 @@ export default function AppModal({
       centered
       radius="sm"
       size={size}
+      transitionProps={transitionProps}
       closeOnClickOutside={!busy}
       closeOnEscape={!busy}
       closeButtonProps={{

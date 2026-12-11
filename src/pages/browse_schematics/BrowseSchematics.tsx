@@ -41,6 +41,8 @@ import SchematicRow from "./components/SchematicRow";
 import { useOpenSchematicPreview } from "../../lib/schematicLinks";
 import type { Schematic } from "../../store/schematic_store";
 import "./browse-schematics.scss";
+import ProjectAssignment from "../projects/ProjectAssignment";
+import { useUserStore } from "../../store/user_store";
 
 const LAYOUT_MODE_STORAGE_KEY = "schematic-layout-mode";
 
@@ -48,12 +50,19 @@ function BrowseSchematics({
   embedded = false,
   folderContent,
   view = "library",
+  projectScope,
+  flat = false,
 }: {
   embedded?: boolean;
   folderContent?: ReactNode;
   view?: SchematicView;
+  projectScope?: string;
+  flat?: boolean;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const user = useUserStore((state) => state.activeUser);
+  const canUpload = !flat ||
+    (user?.permissions as { schematic?: { edit_schematic?: boolean } })?.schematic?.edit_schematic === true;
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [visibleCardsCount, setVisibleCardsCount] = useState(0);
   const [draftSearchTerm, setDraftSearchTerm] = useState("");
@@ -99,7 +108,10 @@ function BrowseSchematics({
   );
 
   const selection = useSchematicSelection(
-    JSON.stringify([view, displayMode, searchTerm, [...selectedTags].sort(), [...selectedCollectionIds].sort()]),
+    JSON.stringify([
+      view, projectScope, flat, displayMode, searchTerm,
+      [...selectedTags].sort(), [...selectedCollectionIds].sort(),
+    ]),
     draftSearchTerm !== searchTerm,
   );
   const forgetSelectedSchematic = selection.forget;
@@ -118,14 +130,14 @@ function BrowseSchematics({
   }, [displayMode]);
 
   useLayoutEffect(() => {
-    useSchematicsStore.getState().setView(view);
+    useSchematicsStore.getState().setContext(view, projectScope, flat);
     void fetchSchematics();
     return () => { useSchematicsStore.setState({ active: false }); };
-  }, [fetchSchematics, view, personalScope]);
+  }, [fetchSchematics, view, projectScope, flat, personalScope]);
 
   useEffect(() => {
-    void fetchCollectionOptions();
-  }, [fetchCollectionOptions]);
+    if (!flat) void fetchCollectionOptions();
+  }, [fetchCollectionOptions, flat]);
 
   useEffect(() => {
     if (draftSearchTerm === searchTerm) {
@@ -263,6 +275,7 @@ function BrowseSchematics({
   const isSmallScreen = useMediaQuery("(max-width: 980px)");
   const isCompactHeaderLayout = embedded || isSmallScreen;
   const filtersProps = {
+    hideCollections: flat,
     searchTerm: draftSearchTerm,
     selectedTags,
     selectedCollectionIds,
@@ -312,14 +325,16 @@ function BrowseSchematics({
                 : ""
             }`}
           >
-            <Button
-              variant="subtle"
-              radius="sm"
-              onClick={() => setUploadModalOpen(true)}
-              className="ui-button-template ui-button-template--surface browse-schematics__upload-button"
-            >
-              Upload Schematic
-            </Button>
+            {canUpload && (
+              <Button
+                variant="subtle"
+                radius="sm"
+                onClick={() => setUploadModalOpen(true)}
+                className="ui-button-template ui-button-template--surface browse-schematics__upload-button"
+              >
+                Upload Schematic
+              </Button>
+            )}
 
             <Group
               gap={4}
@@ -383,7 +398,13 @@ function BrowseSchematics({
           </Group>
         </div>
 
-        {<SchematicSelectionToolbar selection={selection} page={schematics} pageLoading={isLoading} />}
+        <SchematicSelectionToolbar
+          selection={selection}
+          page={schematics}
+          pageLoading={isLoading}
+          hideCollections={flat}
+          extraActions={flat ? <ProjectAssignment selection={selection} scope={projectScope ?? "all"} /> : undefined}
+        />
         <div className="browse-schematics__content-body" ref={contentRef} data-schematic-list tabIndex={-1} role="region" aria-label="Schematics" aria-busy={isLoading}>
           {folderContent}
           {error && (
@@ -411,7 +432,7 @@ function BrowseSchematics({
                       selectionMode={selection.state.active}
                       selected={selection.state.items.has(schematic._id)}
                       onSelect={selection.select}
-                      onAddToCollection={(item) => selection.open("add", undefined, undefined, item)}
+                      onAddToCollection={flat ? undefined : (item) => selection.open("add", undefined, undefined, item)}
                       actionsDisabled={selection.locked}
                       interactionScope={selection.interactionScope}
                       onUncertain={selection.markUnknown}
@@ -431,7 +452,7 @@ function BrowseSchematics({
                       selectionMode={selection.state.active}
                       selected={selection.state.items.has(schematic._id)}
                       onSelect={selection.select}
-                      onAddToCollection={(item) => selection.open("add", undefined, undefined, item)}
+                      onAddToCollection={flat ? undefined : (item) => selection.open("add", undefined, undefined, item)}
                       actionsDisabled={selection.locked}
                       interactionScope={selection.interactionScope}
                       selectionDrag={isLoading ? undefined : selection.drag}
@@ -468,6 +489,8 @@ function BrowseSchematics({
       </main>
 
       <CreateSchematicModal
+        projectId={flat ? projectScope && !["all", "none"].includes(projectScope) ? projectScope : null : undefined}
+        hideCollections={flat}
         opened={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
         onSuccess={() => {
@@ -476,6 +499,7 @@ function BrowseSchematics({
       />
 
       <EditSchematic
+        hideCollections={flat}
         opened={editModalOpen}
         schematic={editingSchematic}
         onClose={handleCloseEditModal}

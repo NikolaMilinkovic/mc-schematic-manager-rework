@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import "./browseFilters.scss";
 
 type BrowseFiltersProps = {
+  hideCollections?: boolean;
   searchTerm: string;
   selectedTags: string[];
   selectedCollectionIds: string[];
@@ -16,6 +17,7 @@ type BrowseFiltersProps = {
 };
 
 function BrowseFilters({
+  hideCollections = false,
   searchTerm,
   selectedTags,
   selectedCollectionIds,
@@ -68,7 +70,7 @@ function BrowseFilters({
         tags={selectedTags}
         setTags={onSelectedTagsChange}
       />
-      <MultiSelect
+      {!hideCollections && <MultiSelect
         ref={collectionInputRef}
         aria-label="Filter by collections"
         data={collectionOptions}
@@ -88,7 +90,7 @@ function BrowseFilters({
           option: "browse-schematics__collections-option",
           empty: "browse-schematics__collections-empty",
         }}
-      />
+      />}
       <ActionIcon
         variant="subtle"
         radius="sm"

@@ -168,7 +168,7 @@ export default function UploadReview() {
               </div>
               {item?.draft && <div className="upload-review__pickers">
                 <TagsInput tags={item.draft.tagIds} setTags={tagIds => editReviewItem(selected.id, { tagIds })} disabled={!mutable} showManageLink={false} />
-                <CollectionsPicker label="Collections" value={item.draft.collections} collectionsData={collections.collectionOptions} disabled={!mutable || !item.baseline?.membershipsLoaded || Boolean(collections.collectionOptionsError)} updateSchematicCollections={value => editReviewItem(selected.id, { collections: value })} />
+                {batch?.projectId === undefined && <CollectionsPicker label="Collections" value={item.draft.collections} collectionsData={collections.collectionOptions} disabled={!mutable || !item.baseline?.membershipsLoaded || Boolean(collections.collectionOptionsError)} updateSchematicCollections={value => editReviewItem(selected.id, { collections: value })} />}
               </div>}
               {queue.reviewContract !== 1 && <Diagnostic message="Saving changes is unavailable until the server is updated. You can still inspect these uploads." />}
               {item?.membershipError && <Group gap="xs"><Text size="xs" c="dimmed">Collections unavailable.</Text><Button variant="subtle" size="compact-xs" disabled={busy || item.loading} onClick={() => reload()}>Retry loading collections</Button></Group>}

@@ -58,11 +58,13 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
   const [notifications, setNotifications] = useState(initialNotifications);
 
   function isActive(path: string): boolean {
-    if (path === "/") {
+    if (path === "/" || path === "/library") {
       return (
         location.pathname === "/" ||
         location.pathname === "/library" ||
-        location.pathname.startsWith("/library/")
+        location.pathname.startsWith("/library/") ||
+        location.pathname === "/projects" ||
+        location.pathname.startsWith("/projects/")
       );
     }
 
@@ -122,6 +124,7 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
               <button
                 key={item.to}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => handleNavigate(item.to)}
                 className={`navbar-modern__nav-button${active ? " navbar-modern__nav-button--active" : ""}`}
               >
@@ -227,6 +230,7 @@ function Navbar({ items = defaultItems, onLogout }: NavbarProps) {
               <button
                 key={`mobile-${item.to}`}
                 type="button"
+                aria-current={isActive(item.to) ? "page" : undefined}
                 onClick={() => handleNavigate(item.to)}
                 className={`navbar-modern__modal-link${isActive(item.to) ? " navbar-modern__modal-link--active" : ""}`}
               >

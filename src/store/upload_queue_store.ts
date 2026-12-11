@@ -14,7 +14,7 @@ export type UploadJob = {
   code?: string; phase?: string; httpStatus?: number; retryable?: boolean; retryNotBefore?: number; fingerprint?: string; savedId?: string; deleted?: boolean;
 };
 export type UploadWork = { id: string; jobId: string; cycle: number; mode: 'initial' | 'manual'; attempts: number; settled: boolean };
-export type UploadBatch = { id: string; cycle: number; collections: Collection[]; notified: boolean; reviewed?: boolean };
+export type UploadBatch = { id: string; cycle: number; collections: Collection[]; projectId?: string | null; notified: boolean; reviewed?: boolean };
 export type UploadRuntime = { file: File; prepared?: PreparedBatchUpload; savedId?: string; uncertain?: boolean; controller?: AbortController; executing?: boolean; fingerprint?: Promise<string> };
 export type UploadResult = { schematic?: Schematic; error?: string; warnings?: string[]; prepared?: PreparedBatchUpload; savedId?: string; unconfirmed?: boolean; retryAfterMs?: number; retryable?: boolean; code?: string; phase?: string; httpStatus?: number };
 type QueueState = {
@@ -62,7 +62,7 @@ function retain(id: string, runtime: UploadRuntime) {
     bytes -= preparedBytes(item); item.prepared = undefined;
   }
 }
-export function enqueueUploadBatch(files: File[], collections: Collection[]): boolean {
+export function enqueueUploadBatch(files: File[], collections: Collection[], projectId?: string | null): boolean {
   if (!synchronizeUploadScope()) return false;
   const state = useUploadQueueStore.getState();
   const live = [...runtimes.values(), ...retained.values()];
@@ -80,7 +80,7 @@ export function enqueueUploadBatch(files: File[], collections: Collection[]): bo
     return { id, batchId, executionId, filename: file.name, status: 'queued' as const, attempt: 0, stage: 'Queued' };
   });
   useUploadQueueStore.setState({ cycle, jobs: [...state.jobs, ...jobs], work: [...state.work, ...work], batches: [...state.batches, {
-    id: batchId, cycle, collections: collections.map(collection => ({ ...collection })), notified: false,
+    id: batchId, cycle, collections: collections.map(collection => ({ ...collection })), ...(projectId !== undefined ? { projectId } : {}), notified: false,
   }] });
   popupMessage(files.length + ' files queued for upload.', 'info', { position: 'bottom-right', toastId: 'upload-queued-' + batchId }); return true;
 }
