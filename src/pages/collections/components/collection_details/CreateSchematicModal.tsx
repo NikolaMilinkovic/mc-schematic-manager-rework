@@ -1,10 +1,11 @@
+import Modal from "../../../../components/animatedModal/AnimatedModal";
 import {
   notifySchematicSaved,
   schematicWriteError,
   type SchematicWriteResponse,
 } from "../../../../lib/schematicWriteResponse";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Modal, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Button, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useSchematicMetadata } from "../../../upload_schematics/useSchematicMetadata";
 import { enqueueUploadBatch } from "../../../../store/upload_queue_store";
 import SchematicMetadataStatus from "../../../upload_schematics/components/SchematicMetadataStatus";

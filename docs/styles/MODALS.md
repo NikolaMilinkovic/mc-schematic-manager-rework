@@ -21,10 +21,16 @@ close-button recipe. It provides an accessible title, centered layout, and a
 `busy` prop that blocks X, Escape, and backdrop dismissal during writes. Callers
 must also disable or guard any in-body Cancel action.
 
-Conditionally mounted Project editors start closed and open on the next animation
-frame so Mantine runs the same default fade-down entrance as Upload; mounting a
-Modal already open skips that transition. AppModal forwards optional transition
-settings, and Project editors use zero duration for prefers-reduced-motion.
+All standard dialogs use [AnimatedModal](../../src/components/animatedModal/AnimatedModal.tsx),
+including AppModal, confirmations, upload/manage, tags and selection dialogs. It
+starts with one closed frame before forwarding `opened` to Mantine, so mounting
+an already-open dialog runs its fade-down entry (200 ms). Existing open/close,
+focus and busy-dismissal guards remain intact. Reduced-motion preference forces
+zero duration. Optional caller transition settings are preserved otherwise.
+
+Use this wrapper rather than importing Mantine Modal directly for a new standard
+dialog. Callers no longer need their own first-frame workaround; existing Project
+editor staging remains compatible.
 
 Collection Details, collection editing, New Collection, Move Collection, schematic
 editing and the mobile navbar menu use this shell. Collection navigation

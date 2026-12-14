@@ -13,6 +13,9 @@ type State = {
   status: "idle" | "loading" | "ready" | "unavailable";
   catalog: boolean;
   projectsEnabled: boolean;
+  modelEntitiesEnabled: boolean;
+  assetFilesEnabled: boolean;
+  fileLimits: { max_file_bytes: number; max_files_per_asset: number; max_asset_bytes: number };
   projects: Project[];
   byId: Record<string, Project>;
   loading: boolean;
@@ -28,6 +31,9 @@ const initial = (): State => ({
   status: "idle",
   catalog: false,
   projectsEnabled: false,
+  modelEntitiesEnabled: false,
+  assetFilesEnabled: false,
+  fileLimits: { max_file_bytes: 50 * 1048576, max_files_per_asset: 100, max_asset_bytes: 500 * 1048576 },
   projects: [],
   byId: {},
   loading: false,
@@ -43,8 +49,14 @@ export const usePlatformStore = create<State>(() => initial());
 let identity: string | null = null;
 let generation = 0;
 let listRequest = 0;
+let listPending: Promise<void> | null = null;
 let capabilityRequest: Promise<void> | null = null;
 const deleted = new Set<string>();
+
+function invalidateProjectList() {
+  listRequest++;
+  listPending = null;
+}
 
 export function platformIdentity() {
   const { activeUser: user, sessionEpoch } = useUserStore.getState();
@@ -64,7 +76,7 @@ function sync() {
   if (next !== identity) {
     identity = next;
     generation++;
-    listRequest++;
+    invalidateProjectList();
     capabilityRequest = null;
     deleted.clear();
     usePlatformStore.setState(initial());
@@ -106,7 +118,8 @@ export function loadPlatformCapabilities(retry = false): Promise<void> {
     try {
       const result = await projectRequest<{
         contract_version?: number;
-        features?: { projects?: boolean; project_catalog?: boolean };
+        features?: { projects?: boolean; project_catalog?: boolean; model_entities?: boolean; asset_files?: boolean };
+        limits?: { max_file_bytes: number; max_files_per_asset: number; max_asset_bytes: number };
       }>("/platform/capabilities");
       if (captured !== generation) return;
       const valid = result.status === 200 && result.data.contract_version === 1;
@@ -114,6 +127,9 @@ export function loadPlatformCapabilities(retry = false): Promise<void> {
         status: valid ? "ready" : "unavailable",
         catalog: valid && result.data.features?.project_catalog === true,
         projectsEnabled: valid && result.data.features?.projects === true,
+        modelEntitiesEnabled: valid && result.data.features?.model_entities === true,
+        assetFilesEnabled: valid && result.data.features?.asset_files === true,
+        ...(valid && result.data.limits && Object.values(result.data.limits).every(value => typeof value === "number" && Number.isSafeInteger(value) && value > 0) ? { fileLimits: result.data.limits } : {}),
       });
     } catch {
       if (captured === generation)
@@ -121,6 +137,8 @@ export function loadPlatformCapabilities(retry = false): Promise<void> {
           status: "unavailable",
           catalog: false,
           projectsEnabled: false,
+          modelEntitiesEnabled: false,
+          assetFilesEnabled: false,
         });
     }
   })();
@@ -143,50 +161,69 @@ function remember(row: Project, pinWrite = false) {
   }));
   return true;
 }
-export async function loadProjects(more = false) {
+export function loadProjects(more = false, force = false): Promise<void> {
   sync();
-  if (!usePlatformStore.getState().catalog) return;
+  const state = usePlatformStore.getState();
+  if (!state.catalog) return Promise.resolve();
+  if (listPending) return listPending;
+  // A loaded page (including an empty catalog) stays valid until a write or
+  // explicit refresh. Navigation must also preserve any loaded later pages.
+  if (
+    !force &&
+    !state.error &&
+    state.page > 0 &&
+    (!more || state.projects.length >= state.total)
+  )
+    return Promise.resolve();
   const captured = generation,
     request = ++listRequest;
-  const page = more ? usePlatformStore.getState().page + 1 : 1;
+  const page = more ? state.page + 1 : 1;
   usePlatformStore.setState({ loading: true, error: null });
-  try {
-    const result = await projectRequest<{ projects: unknown[]; total: number }>(
-      `/projects?page=${page}&limit=100`,
-    );
-    if (request !== listRequest || captured !== generation) return;
-    if (
-      result.status !== 200 ||
-      !Array.isArray(result.data.projects) ||
-      !Number.isSafeInteger(result.data.total) ||
-      result.data.total < 0
-    )
-      throw new Error("Could not load projects.");
-    const rows = result.data.projects
-      .map(parseProject)
-      .filter((row) => !deleted.has(row._id));
-    for (const row of rows) remember(row);
-    usePlatformStore.setState((state) => ({
-      projects: [
-        ...new Map(
-          [...(more ? state.projects : []), ...rows].map((row) => [
-            row._id,
-            state.byId[row._id] ?? row,
-          ]),
-        ).values(),
-      ].sort(compareProjects),
-      total: result.data.total,
-      page,
-      loading: false,
-      error: null,
-    }));
-  } catch (error) {
-    if (request === listRequest && captured === generation)
-      usePlatformStore.setState({
+  const pending = fetchProjectPage();
+  listPending = pending;
+  return pending;
+
+  async function fetchProjectPage() {
+    try {
+      const result = await projectRequest<{ projects: unknown[]; total: number }>(
+        `/projects?page=${page}&limit=100`,
+      );
+      if (request !== listRequest || captured !== generation) return;
+      if (
+        result.status !== 200 ||
+        !Array.isArray(result.data.projects) ||
+        !Number.isSafeInteger(result.data.total) ||
+        result.data.total < 0
+      )
+        throw new Error("Could not load projects.");
+      const rows = result.data.projects
+        .map(parseProject)
+        .filter((row) => !deleted.has(row._id));
+      for (const row of rows) remember(row);
+      usePlatformStore.setState((state) => ({
+        projects: [
+          ...new Map(
+            [...(more ? state.projects : []), ...rows].map((row) => [
+              row._id,
+              state.byId[row._id] ?? row,
+            ]),
+          ).values(),
+        ].sort(compareProjects),
+        total: result.data.total,
+        page,
         loading: false,
-        error:
-          error instanceof Error ? error.message : "Could not load projects.",
-      });
+        error: null,
+      }));
+    } catch (error) {
+      if (request === listRequest && captured === generation)
+        usePlatformStore.setState({
+          loading: false,
+          error:
+            error instanceof Error ? error.message : "Could not load projects.",
+        });
+    } finally {
+      if (request === listRequest && captured === generation) listPending = null;
+    }
   }
 }
 export async function loadProject(id: string) {
@@ -244,7 +281,7 @@ export async function setProjectPinned(project: Project, pinned: boolean) {
   const current = state.byId[project._id] ?? project;
   if (current.revision !== project.revision)
     throw new Error("Project changed. Reload before changing its pin.");
-  listRequest++;
+  invalidateProjectList();
   usePlatformStore.setState({
     pendingPins: new Set([...state.pendingPins, project._id]),
     loading: false,
@@ -297,7 +334,8 @@ export async function setProjectPinned(project: Project, pinned: boolean) {
           [...state.pendingPins].filter((id) => id !== project._id),
         ),
       }));
-      void loadProjects();
+      invalidateProjectList();
+      void loadProjects(false, true);
     }
   }
 }
@@ -337,8 +375,8 @@ export async function saveProject(
     createDraft: null,
     projectVersion: state.projectVersion + 1,
   }));
-  listRequest++;
-  await loadProjects();
+  invalidateProjectList();
+  await loadProjects(false, true);
   if (account !== platformIdentity())
     throw new Error("Account changed. Reload before continuing.");
   return row;
@@ -363,13 +401,14 @@ export async function removeProject(project: Project) {
         "Delete result unconfirmed. Retry to check the result.",
     );
   deleted.add(project._id);
-  listRequest++;
+  invalidateProjectList();
   usePlatformStore.setState((state) => ({
     projects: state.projects.filter((row) => row._id !== project._id),
     byId: Object.fromEntries(
       Object.entries(state.byId).filter(([id]) => id !== project._id),
     ),
     total: Math.max(0, state.total - 1),
+    loading: false,
     projectVersion: state.projectVersion + 1,
   }));
 }

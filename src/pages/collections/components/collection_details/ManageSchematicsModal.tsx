@@ -1,3 +1,4 @@
+import Modal from "../../../../components/animatedModal/AnimatedModal";
 import { useEffect, useRef, useState } from "react";
 import {
   ActionIcon,
@@ -7,7 +8,6 @@ import {
   Group,
   HoverCard,
   Loader,
-  Modal,
   Pagination,
   Stack,
   Text,

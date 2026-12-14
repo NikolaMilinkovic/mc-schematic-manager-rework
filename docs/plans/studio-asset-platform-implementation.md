@@ -107,10 +107,10 @@ Stable type keys: `schematic` and `model_entity`. Public references are
 | Record | Minimum contract |
 | --- | --- |
 | Project | ID, studio ID, name/description, pinned state, timestamps/revision, private creator/request identity/fingerprint and deletion tombstone. Cover reference follows file services. |
-| ModelEntity | ID, studio/project scope, name, description, kind, managed tag IDs, thumbnail reference, attachment links, timestamps, revision. Fileless records are valid. |
+| ModelEntity | ID, studio/project scope, name, description, kind, thumbnail reference, attachment links, timestamps, revision. Fileless records are valid. |
 | AssetFile | ID, studio/project scope, bucket/key, original filename, media type, size, SHA-256, storage state, creating actor, upload operation ID, timestamps. No permanent signed URL. |
 | Attachment link | File ID, role, safe relative export path. Roles/paths are per attachment; the same file may serve several assets within one scope. |
-| AssetCollection | Studio/project scope, type key, parent, name, tags, ordered hierarchy metadata and revision. Used for new types; keep existing schematic Collection. |
+| AssetCollection | Studio/project scope, type key, parent, name, ordered hierarchy metadata and revision. Used for new types; keep existing schematic Collection. |
 | AssetCollectionMembership | Unique collection plus typed asset reference, validated against both scopes. New types only. |
 | AssetRelation | Studio/scope, typed source/target, kind (`uses` or `related`), unique edge. |
 | AssetPersonalState | Studio, actor kind/ID, typed asset reference, favorite fields, successful retrieval count/time and revision. New types only. |
@@ -131,7 +131,7 @@ Define explicit indexes before exposing writes:
 
 - Project: studio/deletion timestamp and stable pagination order; unique
   studio/creator-kind/creator-ID/create-key for creation retry identity.
-- ModelEntity: studio/project and list sort key; tag references.
+- ModelEntity: studio/project and list sort key; no tag references.
 - AssetFile: unique bucket/key; studio/scope; operation ID; cleanup state/time.
 - New collections: studio/project/type/parent and sibling ordering.
 - Memberships: unique collection/type/asset; reverse asset lookup.
@@ -347,6 +347,13 @@ after navigation changes. No schematic subcollection controls are exposed.
 
 ### P3 — new asset records and reusable S3 file services
 
+Detailed workspace delivery: [Models & Entities implementation plan](model-entity-workspace-implementation.md).
+M1 planned-record backend is implemented locally: scoped CRUD, creation retries,
+revision guards, persisted model grants, project/tag deletion protection and
+explicit storage readiness. Planned-record frontend is now available locally. File services, operations and
+the remaining workspace remain pending;
+the combined P3 checklist below is therefore not complete. Activation defaults off.
+
 - [ ] Implement ModelEntity planned CRUD, AssetFile/Operation and explicit scope guards.
 - [ ] Add binary upload, conditional-create, metadata/checksum inspection and
   signed download helpers alongside existing S3 functions.
@@ -362,12 +369,12 @@ An unavailable S3 service cannot produce an attached file record without bytes.
 
 ### P4 — Models & Entities workspace
 
-- [ ] Add visual browser/cards/rows, scoped search/tags, planned create/edit and
+- [ ] Add visual browser/cards/rows, scoped search, planned create/edit and
   model/entity kind; reuse shared controls and match existing styling.
 - [ ] Add one logical asset detail page with image preview, grouped Files and
   directly navigable Related assets. Multiple chosen files attach to that one asset.
 - [ ] Implement typed nested collections/memberships and manual uses/related links;
-  extend managed tag reference/deletion checks to all new records.
+  keep schematic managed tags separate from these records.
 - [ ] Enforce relation deletion guards on every target type, including existing
   single/bulk schematic deletion; coordinate guards with concurrent relation writes.
 - [ ] Add favorites, successful-retrieval acknowledgment and Frequently Used.
@@ -638,3 +645,26 @@ browser checks pass. Coverage confirms all visible sections close, reopening
 Projects leaves its children folded, current navigation is preserved, and the
 closed expand button/icon stay centered within the rail. Geometry measured zero
 center offset at 64px rail width. Folded/closed captures were visually inspected.
+
+
+Planned Models & Entities visibility follow-up (2026-12-14): M2 metadata UI and
+capability-gated Library/project leaves are implemented. Local ModelEntity indexes
+were prepared and MODEL_ENTITIES_ENABLED set true at the user's request; the local
+API was restarted. No live asset migration, S3 writes or deployment occurred.
+See the [detailed workspace plan](model-entity-workspace-implementation.md) for
+verification, remaining UI refinements and M3–M6 limits.
+
+
+Bedrock multi-file creation follow-up (2026-12-14): mandatory Model/Entity UI kind
+selection/filtering is removed; models are geometry used by entities, while the
+app keeps one optional multi-file bundle. Existing kind data is preserved and new
+omitted kinds default to entity. Models & Entities supports multi-file drop/chooser,
+review/preview, sequential private S3 attachment, retry/reload recovery and saved
+file browsing. File indexes and ASSET_FILES_ENABLED are enabled locally at the
+user's request after real storage/privacy/CORS acceptance. The
+[detailed plan](model-entity-workspace-implementation.md) records exact checks,
+limits and remaining P3/P4 work; those combined packages are not marked complete.
+
+Tag scope correction: Models & Entities forms, filtering, payloads, schema and
+DTOs no longer use tags. Existing schematic/legacy collection tag behavior stays
+unchanged. Earlier implementation evidence mentioning model tags is historical.

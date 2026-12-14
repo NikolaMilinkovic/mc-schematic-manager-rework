@@ -34,6 +34,7 @@ import {
   projectPermission,
   type Project,
 } from "../../lib/projectContracts";
+import ModelEntityWorkspace from "../model_entities/ModelEntityWorkspace";
 import BrowseSchematics from "../browse_schematics/BrowseSchematics";
 import SchematicDragProvider from "../library/SchematicDragProvider";
 import LibraryFileDrop from "../library/LibraryFileDrop";
@@ -49,11 +50,12 @@ import "./platform.scss";
 export default function PlatformLibrary(props: {
   restore?: boolean;
   view?: SchematicView;
+  assetType?: "schematic" | "model_entity";
 }) {
   const user = useUserStore((state) => state.activeUser);
   const epoch = useUserStore((state) => state.sessionEpoch);
   const legacy = useWorkspaceView((state) => state.legacy);
-  if (legacy) return <Navigate to="/library" replace />;
+  if (legacy && props.assetType !== "model_entity") return <Navigate to="/library" replace />;
   return (
     <SchematicDragProvider key={`${String(user?._id)}:${epoch}`}>
       <PlatformWorkspace {...props} />
@@ -64,16 +66,18 @@ export default function PlatformLibrary(props: {
 function PlatformWorkspace({
   restore = false,
   view = "library",
+  assetType = "schematic",
 }: {
   restore?: boolean;
   view?: SchematicView;
+  assetType?: "schematic" | "model_entity";
 }) {
   const { projectId: rawProjectId } = useParams();
   const projectId = rawProjectId?.toLowerCase();
   const location = useLocation();
   const navigate = useNavigate();
   const user = useUserStore((state) => state.activeUser);
-  const { catalog, projectsEnabled, byId, status } = usePlatformStore();
+  const { catalog, projectsEnabled, modelEntitiesEnabled, byId, status } = usePlatformStore();
   const { studioId, fetchTree, error: treeError } = useLibraryStore();
   const personalCapability = useSchematicPersonalStore(
     (state) => state.capability,
@@ -174,14 +178,6 @@ function PlatformWorkspace({
     missing,
     navigate,
   ]);
-  useEffect(() => {
-    const focus = () => {
-      if (catalog && projectPermission(user, "read")) void loadProjects();
-    };
-    window.addEventListener("focus", focus);
-    return () => window.removeEventListener("focus", focus);
-  }, [catalog, user]);
-
   function handleAction(action: ProjectAction, row: Project | null) {
     setDrawer(false);
     if (action === "create") setEditor("new");
@@ -254,7 +250,7 @@ function PlatformWorkspace({
       >
         {navigation(true)}
       </Drawer>
-      {projectsEnabled &&
+      {assetType === "schematic" && projectsEnabled &&
         (!projectId || (canRead && project && !projectError)) &&
         canUpload && <LibraryFileDrop projectId={projectId ?? null} flat />}
       <main className="library__workspace">
@@ -288,7 +284,7 @@ function PlatformWorkspace({
                 <span className="library__crumb">{project.name}</span>
               )}
               <Text className="library__crumb" aria-current="page">
-                Schematics
+                {assetType === "model_entity" ? "Models & Entities" : "Schematics"}
               </Text>
             </Breadcrumbs>
           </Group>
@@ -297,7 +293,7 @@ function PlatformWorkspace({
         <div className="library__body">
           {status === "idle" || status === "loading" || restore ? (
             <Loader />
-          ) : !catalog || !projectsEnabled ? (
+          ) : !catalog || !(assetType === "model_entity" ? modelEntitiesEnabled : projectsEnabled) ? (
             <Alert>
               Project workspace is unavailable.{" "}
               <Button
@@ -331,6 +327,8 @@ function PlatformWorkspace({
             ) : (
               <Loader />
             )
+          ) : assetType === "model_entity" ? (
+            <ModelEntityWorkspace key={`${String(user?._id)}:${projectId ?? "all"}:${location.pathname}`} projectId={projectId} />
           ) : view !== "library" && personalCapability !== "supported" ? (
             <Alert>Personal schematic features are unavailable.</Alert>
           ) : (

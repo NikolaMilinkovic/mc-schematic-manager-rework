@@ -38,7 +38,7 @@ async function click(page, text, selector = "button") {
   }
   throw new Error(`Visible control missing: ${text}`);
 }
-async function setup(browser, mobile = false, supported = true) {
+async function setup(browser, mobile = false, supported = true, interceptRequest) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport({
@@ -117,12 +117,15 @@ async function setup(browser, mobile = false, supported = true) {
     failPinStatus: 0,
     holdSearchQuery: "",
     holdSearch: null,
+    holdList: null,
+    failListStatus: 0,
     newAccount: false,
     supported,
   };
   const keys = new Map();
   await page.setRequestInterception(true);
   page.on("request", async (request) => {
+    if (interceptRequest && await interceptRequest(request)) return;
     const url = new URL(request.url()),
       path = url.pathname,
       method = request.method();
@@ -179,6 +182,12 @@ async function setup(browser, mobile = false, supported = true) {
         projects: rows.slice((pageNumber - 1) * limit, pageNumber * limit),
         total: rows.length,
       };
+      if (!query && state.holdList) await state.holdList;
+      if (!query && state.failListStatus) {
+        status = state.failListStatus;
+        state.failListStatus = 0;
+        body = { message: "Could not load projects." };
+      }
       if (query && query === state.holdSearchQuery && state.holdSearch)
         await state.holdSearch;
     } else if (path === "/projects" && method === "POST") {
@@ -720,7 +729,7 @@ if (require.main === module)
         const { loadProjects } = await window.__testImport(
           "/src/store/platform_store.ts",
         );
-        await loadProjects();
+        await loadProjects(false, true);
       });
       check(
         !(await projectOrder()).includes("e".repeat(24)),
@@ -790,7 +799,7 @@ if (require.main === module)
         const { loadProjects } = await window.__testImport(
           "/src/store/platform_store.ts",
         );
-        await loadProjects();
+        await loadProjects(false, true);
       });
 
       const branch = 'button[aria-label="Projects"]';

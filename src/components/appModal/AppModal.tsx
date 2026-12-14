@@ -1,4 +1,5 @@
-import { Modal, Title, type ModalProps } from "@mantine/core";
+import Modal from "../animatedModal/AnimatedModal";
+import { Title, type ModalProps } from "@mantine/core";
 import type { ReactNode } from "react";
 import "./app-modal.scss";
 

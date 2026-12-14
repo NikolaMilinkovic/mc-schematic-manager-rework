@@ -55,7 +55,8 @@ export function platformLocation(raw: string | null): string {
       )
     )
       return value;
-    if (/^\/projects\/[a-f\d]{24}\/schematics$/i.test(value)) return value;
+    if (/^\/projects\/[a-f\d]{24}\/(schematics|models-entities)$/i.test(value)) return value;
+    if (value === "/library/models-entities") return value;
     if (/^\/projects\/[a-f\d]{24}$/i.test(value)) return `${value}/schematics`;
   } catch {
     /* Invalid preferences fall back to Library. */

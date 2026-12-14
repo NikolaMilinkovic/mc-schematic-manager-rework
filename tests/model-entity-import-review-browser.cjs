@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const puppeteer = require('../../mc-schematic-manager-server/node_modules/puppeteer');
+const {fixtures,base,click,dialogClosed}=require('./model-entities-browser.cjs');
+let checks=0;
+const check=(value,message)=>{assert.ok(value,message);checks++;};
+async function menu(page,label){const item=await page.waitForFunction(label=>[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()===label && el.getClientRects().length),{},label);await item.asElement().click();}
+(async()=>{
+ const browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});
+ const temporary=await fs.mkdtemp('/tmp/entity-import-review-');
+ try{
+  const {page,data,errors}=await fixtures(browser);
+  const original={_id:'3'.repeat(24),filename:'old.json',path:'Pack/old.json',size:25,role:'geometry',media_type:'text/plain'};
+  const asset={_id:'c'.repeat(24),studio_id:'2'.repeat(24),project_id:null,name:'Review Dragon',description:'Existing metadata',kind:'entity',revision:1,created_at:'2026-12-14',last_updated:'2026-12-14',planned:false,file_count:1,folders:['Pack'],attachments:[original]};data.assets.push(asset);
+  await page.goto(base+'/library/models-entities/'+asset._id);await page.waitForSelector('.entity-files__text');
+  const directory=path.join(temporary,'Pack');await fs.mkdir(directory);
+  await fs.writeFile(path.join(directory,'old.json'),'{"different":true}');await fs.writeFile(path.join(directory,'new.json'),'{"new":true}');
+  const png=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const ctx=canvas.getContext('2d');ctx.fillStyle='#00bd68';ctx.fillRect(0,0,64,64);return canvas.toDataURL().split(',')[1];});
+  await fs.writeFile(path.join(directory,'texture.png'),Buffer.from(png,'base64'));
+  await click(page,'Add files');await page.waitForSelector('[role=dialog] input[aria-label="Choose folder"]');
+  check(await page.$eval('[role=dialog]',el=>!el.querySelector('textarea,select,input:not([type=file])') && !el.textContent.includes('Included folders') && !el.textContent.includes('File role')),'Attach modal contains no metadata, roles, path form or folder summary');
+  await (await page.$('[role=dialog] input[aria-label="Choose folder"]')).uploadFile(directory);await page.waitForSelector('[role=dialog] .entity-files__item');
+  check((await page.$$('[role=dialog] .entity-files__item')).length===2 && await page.$eval('[role=dialog]',el=>el.textContent.includes('Skipped 1 existing file')),'Existing path is skipped while new files remain queued');
+  check(await page.$eval('[role=dialog] .entity-import__footer',el=>{const a=[...el.querySelectorAll('button')].find(el=>el.textContent.trim()==='Choose files').getBoundingClientRect(),b=[...el.querySelectorAll('button')].find(el=>el.textContent.trim()==='Choose folder').getBoundingClientRect();return a.width<200 && b.width<200 && Math.abs(a.top-b.top)<2;}),'File/folder controls share compact footer row');
+  await click(page,'Pack/texture.png');await page.waitForFunction(()=>document.querySelector('[role=dialog] .entity-files__image img')?.complete);
+  check(await page.$eval('[role=dialog] .entity-files__image',el=>el.clientHeight>350),'Preview uses freed modal height');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.app-modal__content')).opacity==='1');
+  await page.screenshot({path:'/tmp/entity-import-review-desktop.png',fullPage:true});
+  await page.setViewport({width:375,height:812});
+  check(await page.$eval('.app-modal__content',el=>el.scrollWidth<=el.clientWidth && Math.abs(el.querySelector('.entity-import__actions button').getBoundingClientRect().top-el.querySelector('.entity-import__actions button:last-child').getBoundingClientRect().top)<2),'Compact review fits mobile with Cancel/Upload in one row');
+  await page.screenshot({path:'/tmp/entity-import-review-mobile.png',fullPage:true});await page.setViewport({width:1440,height:960});
+  await (await page.$('[role=dialog] input[aria-label="Choose folder"]')).uploadFile(directory);
+  check((await page.$$('[role=dialog] .entity-files__item')).length===2,'Selecting same folder again does not duplicate staged files');
+  await click(page,'Upload files');await dialogClosed(page);await page.waitForSelector('[aria-label="Pack/new.json"]');
+  check(data.contentWrites===2 && asset.attachments.length===3 && asset.attachments[0]===original,'Import skips existing content and uploads all remaining items');
+  check(data.uploads.every(op=>op.input.role==='other'),'New imports do not infer file roles');
+  await click(page,'Add files');await page.waitForSelector('[role=dialog] input[aria-label="Choose folder"]');await (await page.$('[role=dialog] input[aria-label="Choose folder"]')).uploadFile(directory);
+  await page.waitForFunction(()=>document.querySelector('[role=dialog]')?.textContent.includes('No new files to import.'));
+  check(await page.$eval('[role=dialog]',el=>[...el.querySelectorAll('button')].find(el=>el.textContent.trim()==='Upload files').disabled),'Entirely duplicate batch is a clear no-op');
+  await click(page,'Cancel');await dialogClosed(page);
+  await click(page,'Add files');await page.waitForSelector('[role=dialog] input[type=file]');
+  const race=path.join(temporary,'race.json'),after=path.join(temporary,'after.json');await fs.writeFile(race,'{"race":true}');await fs.writeFile(after,'{"after":true}');
+  await (await page.$('[role=dialog] input[type=file]')).uploadFile(race,after);await page.waitForFunction(()=>document.querySelectorAll('[role=dialog] .entity-files__item').length===2);
+  data.uploadPathConflict='race.json';await click(page,'Upload files');await dialogClosed(page);await page.waitForSelector('[aria-label="after.json"]');
+  check(data.contentWrites===3 && asset.attachments.some(file=>file.path==='race.json') && asset.attachments.some(file=>file.path==='after.json'),'Concurrent duplicate path is skipped without stopping remaining uploads');
+  await page.click('[aria-label="Pack/new.json"]',{button:'right'});await menu(page,'Delete file');await page.waitForSelector('[role=dialog]');
+  check(await page.$eval('[role=dialog]',el=>el.textContent.includes('new.json')),'Context delete targets right-clicked file, not selected preview');
+  await click(page,'Cancel');await dialogClosed(page);check(asset.attachments.some(file=>file.path==='Pack/new.json'),'Cancel preserves context-menu target');
+  await page.click('[aria-label="Pack/new.json"]',{button:'right'});await menu(page,'Delete file');await page.waitForSelector('[role=dialog]');await click(page,'Remove file');await dialogClosed(page);
+  await page.waitForFunction(()=>!document.querySelector('[aria-label="Pack/new.json"]'));
+  check(!asset.attachments.some(file=>file.path==='Pack/new.json') && asset.attachments.some(file=>file.path==='Pack/old.json'),'Context delete removes only requested file');
+  check(errors.length===0,'Review flow has no browser errors: '+errors.join(', '));
+  console.log(`${checks} import review browser checks passed.`);
+ }finally{await browser.close();await fs.rm(temporary,{recursive:true,force:true});}
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -5,18 +5,23 @@ import type { StudioManagedUser } from "../profile/studioUserManager/components/
 
 export default function ProjectPermissions({
   user,
+  group = "project",
   onSaved,
   onReload,
 }: {
   user: StudioManagedUser;
+  group?: "project" | "model_entity";
   onSaved: (permissions: Record<string, boolean>, revision: number) => void;
   onReload: () => void;
 }) {
+  const actions = group === "project" ? ["read", "create", "edit", "delete"] : ["read", "create", "edit", "delete", "download", "copy"];
+  const label = group === "project" ? "Project" : "Models & Entities";
+  const revision = (group === "project" ? user.project_permission_revision : user.model_entity_permission_revision) ?? 0;
   const [permissions, setPermissions] = useState(() =>
     Object.fromEntries(
-      ["read", "create", "edit", "delete"].map((key) => [
+      actions.map((key) => [
         key,
-        user.permissions.project?.[key] === true,
+        user.permissions[group]?.[key] === true,
       ]),
     ),
   );
@@ -39,21 +44,21 @@ export default function ProjectPermissions({
         revision: number;
         member_id: string;
         message?: string;
-      }>(`/projects/member-permissions/${user._id}`, "PUT", {
+      }>(`/${group === "project" ? "projects" : "model-entities"}/member-permissions/${user._id}`, "PUT", {
         permissions,
-        expected_revision: user.project_permission_revision ?? 0,
+        expected_revision: revision,
       });
       if (
         result.status !== 200 ||
         result.data.member_id !== user._id ||
-        result.data.revision !== (user.project_permission_revision ?? 0) + 1 ||
-        !["read", "create", "edit", "delete"].every(
+        result.data.revision !== (revision) + 1 ||
+        !actions.every(
           (key) => typeof result.data.permissions?.[key] === "boolean",
         )
       )
         throw new Error(
           result.data.message ||
-            "Could not confirm project permissions. Reload before retrying.",
+            "Could not confirm permissions. Reload before retrying.",
         );
       if (mounted.current)
         onSaved(result.data.permissions, result.data.revision);
@@ -62,7 +67,7 @@ export default function ProjectPermissions({
         setError(
           error instanceof Error
             ? error.message
-            : "Could not save project permissions.",
+            : "Could not save permissions.",
         );
     } finally {
       if (mounted.current) setBusy(false);
@@ -74,7 +79,7 @@ export default function ProjectPermissions({
       p="sm"
       style={{ border: "1px solid var(--border-subtle)", borderRadius: 4 }}
     >
-      <Text fw={600}>Project access: {user.username}</Text>
+      <Text fw={600}>{label} access: {user.username}</Text>
       {!user._id && <Text size="sm">Save this new member first.</Text>}
       {error && (
         <Alert color="red" role="alert">
@@ -85,14 +90,14 @@ export default function ProjectPermissions({
         </Alert>
       )}
       <Group>
-        {(
-          [
-            ["read", "View projects"],
-            ["create", "Create projects"],
-            ["edit", "Edit projects and assign assets"],
-            ["delete", "Delete projects"],
-          ] as const
-        ).map(([key, label]) => (
+        {(group === "project" ? [
+          ["read", "View projects"], ["create", "Create projects"],
+          ["edit", "Edit projects and assign assets"], ["delete", "Delete projects"],
+        ] : [
+          ["read", "View models and entities"], ["create", "Create assets"],
+          ["edit", "Edit assets"], ["delete", "Delete assets"],
+          ["download", "Download files (when available)"], ["copy", "Copy assets (when available)"],
+        ]).map(([key, label]) => (
           <Checkbox
             key={key}
             label={label}
@@ -113,7 +118,7 @@ export default function ProjectPermissions({
         disabled={!user._id}
         onClick={() => void save()}
       >
-        Save project access for {user.username}
+        Save {label.toLowerCase()} access for {user.username}
       </Button>
     </Stack>
   );

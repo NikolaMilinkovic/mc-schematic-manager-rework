@@ -52,11 +52,6 @@ export function useProjectSearch(version: number) {
       canceled = true;
     };
   }, [query, page, key]);
-  useEffect(() => {
-    const refresh = () => setRetry((value) => value + 1);
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
   return {
     input,
     active,

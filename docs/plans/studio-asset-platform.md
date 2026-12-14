@@ -233,7 +233,7 @@ key cannot resurrect it. Assignment must require an active, nondeleted project.
 `ModelEntity` should contain:
 
 - Stable ID, studio and optional project ownership.
-- Name, optional description and existing managed studio tag IDs.
+- Name and optional description. Models/entities have no tags.
 - Kind: model or entity, within the single Models & Entities browser.
 - File state: planned when no files exist, populated when files are attached.
   This is not approval status or a claim that the asset is Minecraft-ready.
@@ -332,8 +332,8 @@ requests. Moving scope must revalidate these constraints.
 - For types supporting collections, parents and children share studio, type and scope.
   Memberships must match that scope. Preserve cycle, depth, permission and stale
   write protections, with scoped ordering revisions for new trees.
-- Extend tag reference/deletion guards to every new asset and collection model.
-  An in-use tag cannot become deletable merely because only a model uses it.
+- Managed tags remain part of the existing schematic workspace. New model/entity
+  records and their collections do not participate in schematic tag references.
 - Keep schematic favorites, retrieval receipts, counters and rankings intact.
   New types can use an `AssetPersonalState` keyed by studio, actor kind/ID, type
   and asset ID. Do not maintain two writable personal-state records for schematics.

@@ -10,6 +10,8 @@ guides live in linked files:
 
 - [Modal style guide](styles/MODALS.md): dialog shells, colors, headers, fields,
   buttons, close controls, and interaction states.
+- [Entity asset files](styles/ENTITY_FILES.md): multi-file review, role lists, bounded
+  previews, upload states and responsive file details.
 
 The guide is maintained manually in the repository. It is not generated from
 CSS, and screenshots are review captures rather than an automatically updated
@@ -426,3 +428,14 @@ Sidebar context menus include Collapse all for every actor. It closes global and
 project branches without changing the current asset page, using a saved closed
 default so later-loaded projects also stay folded. The closed experimental rail
 centers its expand chevron over the icon column with its bounds inside the panel.
+
+
+Models & Entities visual alignment (2026-12-14): cards and rows reuse Library
+schematic surfaces and icon action recipes. Card image/placeholder and name remain;
+actions sit at the image's bottom-left. File workspaces use a flat list and a
+keyboard/pointer resizable split, stacking on narrow containers. Repeated file
+count banners are omitted. Search uses the schematic 350 ms delay; its view toggles
+reuse the schematic 36px controls in the search row. See
+[entity files](styles/ENTITY_FILES.md) for implementation references. Standard
+Mantine dialogs now share [AnimatedModal](../src/components/animatedModal/AnimatedModal.tsx)
+for first-mount entry and reduced-motion behavior; confirmation styling is unchanged.

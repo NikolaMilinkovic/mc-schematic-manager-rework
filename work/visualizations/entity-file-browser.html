@@ -1,0 +1,238 @@
+<div id="entity-browser-concept" aria-label="Models and Entities interface concept">
+  <style>
+    #entity-browser-concept {
+      --eb-bg: light-dark(#f4f7fb, #090b0d);
+      --eb-panel: light-dark(#ffffff, #101215);
+      --eb-raised: light-dark(#eef3f8, #171a1f);
+      --eb-text: light-dark(#1c2632, #e8ecef);
+      --eb-muted: light-dark(#52606c, #a6b1bb);
+      --eb-border: light-dark(#d6dee5, #30373e);
+      --eb-accent: light-dark(#21743f, #59d880);
+      --eb-active: light-dark(#e9f4ed, #102219);
+      color: var(--eb-text); font: 14px/1.5 system-ui, sans-serif;
+    }
+    #entity-browser-concept * { box-sizing: border-box; }
+    #entity-browser-concept [hidden] { display: none !important; }
+    #entity-browser-concept h2, #entity-browser-concept h3, #entity-browser-concept p { margin: 0; }
+    #entity-browser-concept button { font: inherit; color: inherit; cursor: pointer; }
+    #entity-browser-concept button:focus-visible, #entity-browser-concept summary:focus-visible { outline: 2px solid var(--eb-accent); outline-offset: 3px; }
+    #entity-browser-concept .eb-label { color: var(--eb-muted); font-size: 12px; }
+    #entity-browser-concept .eb-stage { display: grid; grid-template-columns: 188px minmax(0, 1fr); background: var(--eb-bg); border: 1px solid var(--eb-border); border-radius: 10px; min-height: 575px; overflow: clip; }
+    #entity-browser-concept .eb-sidebar { padding: 22px 12px; background: var(--eb-panel); border-right: 1px solid var(--eb-border); }
+    #entity-browser-concept .eb-side-heading, #entity-browser-concept .eb-side-project { display: flex; align-items: center; gap: 8px; padding: 8px 6px; }
+    #entity-browser-concept .eb-side-project { padding-left: 18px; }
+    #entity-browser-concept .eb-side-leaf { margin-left: 28px; padding: 9px 7px; color: var(--eb-muted); font-size: 12px; }
+    #entity-browser-concept .eb-side-leaf.eb-selected { color: var(--eb-accent); border: 1px solid var(--eb-accent); border-radius: 5px; background: var(--eb-active); }
+    #entity-browser-concept .eb-sidebar svg { width: 16px; height: 16px; }
+    #entity-browser-concept .eb-main { min-width: 0; padding: 24px; }
+    #entity-browser-concept .eb-breadcrumb { color: var(--eb-muted); font-size: 12px; margin: 0 0 22px; }
+    #entity-browser-concept .eb-top { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 22px; }
+    #entity-browser-concept h2 { font-size: 21px; font-weight: 600; }
+    #entity-browser-concept h3 { font-size: 15px; font-weight: 600; }
+    #entity-browser-concept .eb-button { border: 1px solid var(--eb-border); background: var(--eb-raised); padding: 7px 11px; border-radius: 6px; }
+    #entity-browser-concept .eb-button:hover { border-color: var(--eb-accent); }
+    #entity-browser-concept .eb-accent { color: var(--eb-accent); border-color: var(--eb-accent); }
+    #entity-browser-concept .eb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    #entity-browser-concept .eb-asset { display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; border-radius: 8px; border: 1px solid var(--eb-border); background: var(--eb-panel); }
+    #entity-browser-concept .eb-asset:hover { border-color: var(--eb-accent); }
+    #entity-browser-concept .eb-cover { height: 153px; display: grid; place-items: center; background: var(--eb-raised); color: var(--eb-muted); width: 100%; }
+    #entity-browser-concept .eb-cover svg { width: 42px; height: 42px; stroke-width: 1.3; }
+    #entity-browser-concept .eb-cover .eb-texture { width: 112px; }
+    #entity-browser-concept .eb-asset-body { display: grid; gap: 5px; padding: 14px; }
+    #entity-browser-concept .eb-card-name { font-size: 16px; font-weight: 600; }
+    #entity-browser-concept .eb-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    #entity-browser-concept .eb-tag { font-size: 11px; color: var(--eb-muted); background: var(--eb-raised); border-radius: 4px; padding: 2px 6px; }
+    #entity-browser-concept .eb-back { padding: 0; border: 0; background: transparent; color: var(--eb-accent); margin-bottom: 16px; }
+    #entity-browser-concept .eb-detail-meta { margin-top: 5px; color: var(--eb-muted); font-size: 12px; }
+    #entity-browser-concept .eb-split { display: grid; grid-template-columns: minmax(180px, 0.85fr) minmax(0, 1.5fr); border-top: 1px solid var(--eb-border); }
+    #entity-browser-concept .eb-files { padding-top: 16px; padding-right: 16px; border-right: 1px solid var(--eb-border); min-width: 0; }
+    #entity-browser-concept .eb-files h3 { margin-bottom: 14px; }
+    #entity-browser-concept .eb-group { margin-bottom: 13px; }
+    #entity-browser-concept .eb-group summary { color: var(--eb-muted); font-size: 11px; letter-spacing: .04em; margin-bottom: 4px; cursor: pointer; }
+    #entity-browser-concept .eb-file { text-align: left; border: 1px solid transparent; border-radius: 5px; padding: 6px 7px; display: block; width: 100%; background: transparent; overflow-wrap: anywhere; font-size: 12px; }
+    #entity-browser-concept .eb-file:hover { background: var(--eb-raised); }
+    #entity-browser-concept .eb-file[aria-pressed="true"] { color: var(--eb-accent); background: var(--eb-active); border-color: var(--eb-accent); }
+    #entity-browser-concept .eb-file-size { display: block; font-size: 11px; color: var(--eb-muted); }
+    #entity-browser-concept .eb-preview { min-width: 0; padding: 16px 0 0 20px; }
+    #entity-browser-concept .eb-preview-title { overflow-wrap: anywhere; margin-bottom: 12px; }
+    #entity-browser-concept .eb-preview-well { min-height: 245px; display: grid; place-items: center; padding: 20px; background: var(--eb-raised); border-radius: 6px; }
+    #entity-browser-concept .eb-texture { display: grid; grid-template-columns: repeat(16, 1fr); width: min(100%, 224px); aspect-ratio: 1; background: repeating-conic-gradient(var(--eb-panel) 0% 25%, var(--eb-border) 0% 50%) 50% / 24px 24px; }
+    #entity-browser-concept .eb-pixel { aspect-ratio: 1; }
+    #entity-browser-concept .eb-code { display: block; width: 100%; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font: 12px/1.7 monospace; color: var(--eb-text); }
+    #entity-browser-concept .eb-unsupported { display: grid; justify-items: center; text-align: center; gap: 10px; color: var(--eb-muted); }
+    #entity-browser-concept .eb-unsupported svg { width: 30px; height: 30px; }
+    #entity-browser-concept .eb-preview-footer { padding-top: 12px; color: var(--eb-muted); font-size: 12px; overflow-wrap: anywhere; }
+    #entity-browser-concept .eb-empty { padding: 60px 20px; display: grid; justify-items: center; gap: 12px; text-align: center; border-top: 1px solid var(--eb-border); }
+    #entity-browser-concept .eb-empty svg { width: 38px; height: 38px; color: var(--eb-muted); }
+    #entity-browser-concept .eb-mobile-back { display: none; }
+    #entity-browser-concept .eb-live { margin-top: 16px; font-size: 12px; color: var(--eb-muted); }
+    @media (max-width: 820px) {
+      #entity-browser-concept .eb-stage { grid-template-columns: 1fr; }
+      #entity-browser-concept .eb-sidebar { display: none; }
+    }
+    @media (max-width: 580px) {
+      #entity-browser-concept .eb-main { padding: 16px; }
+      #entity-browser-concept .eb-top { gap: 10px; }
+      #entity-browser-concept .eb-grid { grid-template-columns: 1fr; }
+      #entity-browser-concept .eb-cover { height: 115px; }
+      #entity-browser-concept .eb-split { grid-template-columns: 1fr; }
+      #entity-browser-concept .eb-files { padding-right: 0; border-right: 0; }
+      #entity-browser-concept .eb-preview { padding-left: 0; }
+      #entity-browser-concept .eb-split.eb-file-open .eb-files { display: none; }
+      #entity-browser-concept .eb-split:not(.eb-file-open) .eb-preview { display: none; }
+      #entity-browser-concept .eb-mobile-back { display: inline-block; margin-bottom: 12px; }
+      #entity-browser-concept .eb-file { min-height: 44px; }
+    }
+    @media (pointer: coarse) {
+      #entity-browser-concept .eb-button, #entity-browser-concept .eb-back { min-height: 44px; }
+      #entity-browser-concept .eb-group summary { padding: 10px 0; }
+    }
+  </style>
+  <div class="eb-stage">
+    <aside class="eb-sidebar" aria-label="Project navigation">
+      <div class="eb-side-heading"><i data-lucide="folder" aria-hidden="true"></i> Projects</div>
+      <div class="eb-side-project"><i data-lucide="folder-open" aria-hidden="true"></i> t4</div>
+      <div class="eb-side-leaf">Schematics</div>
+      <div class="eb-side-leaf eb-selected">Models &amp; Entities</div>
+    </aside>
+    <main class="eb-main">
+      <div class="eb-breadcrumb">Projects / t4 / Models &amp; Entities</div>
+      <section data-screen="browser">
+        <div class="eb-top"><div><h2>Models &amp; Entities</h2><p class="eb-label">t4 · 2 assets</p></div></div>
+        <div class="eb-grid">
+          <button type="button" class="eb-asset" data-asset="dragon" aria-label="Open Bone Dragon">
+            <span class="eb-cover"><span class="eb-texture" data-texture aria-hidden="true" style="width:112px"></span></span>
+            <span class="eb-asset-body"><span class="eb-card-name">Bone Dragon</span><span class="eb-label">Entity · 7 files</span><span class="eb-tags"><span class="eb-tag">Boss</span><span class="eb-tag">Undead</span></span></span>
+          </button>
+          <button type="button" class="eb-asset" data-asset="golem" aria-label="Open planned Stone Golem">
+            <span class="eb-cover"><i data-lucide="box" aria-hidden="true"></i></span>
+            <span class="eb-asset-body"><span class="eb-card-name">Stone Golem</span><span class="eb-label">Entity · Planned · No files yet</span><span class="eb-tags"><span class="eb-tag">Boss</span></span></span>
+          </button>
+        </div>
+      </section>
+      <section data-screen="detail" hidden>
+        <button type="button" class="eb-back" data-back>← Models &amp; Entities</button>
+        <div class="eb-top"><div><h2 data-asset-title>Bone Dragon</h2><p class="eb-detail-meta" data-asset-meta>Entity · 7 files · Boss, Undead</p></div></div>
+        <div class="eb-split" data-file-layout>
+          <section class="eb-files" aria-label="Entity files"><h3>Files</h3><div data-file-list></div></section>
+          <section class="eb-preview" aria-label="Selected file preview">
+            <button type="button" class="eb-back eb-mobile-back" data-files-back>← All files</button>
+            <div class="eb-preview-title"><h3 data-file-title>bone_dragon.png</h3><span class="eb-label" data-file-role>Textures</span></div>
+            <div class="eb-preview-well" data-preview-content></div>
+            <div class="eb-preview-footer" data-file-path></div>
+          </section>
+        </div>
+        <div class="eb-empty" data-planned hidden><i data-lucide="box" aria-hidden="true"></i><h3>Planned entity</h3><p class="eb-label">No files attached yet.</p></div>
+      </section>
+      <p class="eb-live" data-live aria-live="polite">Select an asset to browse its files.</p>
+    </main>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('entity-browser-concept');
+      const files = [
+        { id: 'source', role: 'Editable source', name: 'bone_dragon.bbmodel', size: '1.8 MB', path: 'source/bone_dragon.bbmodel', type: 'unsupported' },
+        { id: 'geometry', role: 'Geometry', name: 'bone_dragon.geo.json', size: '42 KB', path: 'models/entity/bone_dragon.geo.json', type: 'json', content: { format_version: '1.12.0', 'minecraft:geometry': [{ description: { identifier: 'geometry.bone_dragon', texture_width: 128, texture_height: 128 }, bones: [] }] } },
+        { id: 'texture', role: 'Textures', name: 'bone_dragon.png', size: '24 KB', path: 'textures/entity/bone_dragon.png', type: 'texture' },
+        { id: 'texture-alt', role: 'Textures', name: 'bone_dragon_frost.png', size: '26 KB', path: 'textures/entity/bone_dragon_frost.png', type: 'texture', frost: true },
+        { id: 'animation', role: 'Animation definitions', name: 'bone_dragon.animation.json', size: '18 KB', path: 'animations/bone_dragon.animation.json', type: 'json', content: { format_version: '1.8.0', animations: { 'animation.bone_dragon.idle': { loop: true, animation_length: 2 } } } },
+        { id: 'entity', role: 'Client entity', name: 'bone_dragon.entity.json', size: '3 KB', path: 'entity/bone_dragon.entity.json', type: 'json', content: { format_version: '1.10.0', 'minecraft:client_entity': { description: { identifier: 'studio:bone_dragon', textures: { default: 'textures/entity/bone_dragon' }, geometry: { default: 'geometry.bone_dragon' } } } } },
+        { id: 'sound', role: 'Sound', name: 'bone_dragon_roar.ogg', size: '164 KB', path: 'sounds/bone_dragon/roar.ogg', type: 'unsupported' }
+      ];
+      const sprite = [
+        '................','...o........o...','...oo......oo...','....booooobb....',
+        '....bccccccb....','...bccccccccb...','...bcxxccxxcb...','...bcxxccxxcb...',
+        '....cccccccc....','....ccxxxxcc....','.....cccccc.....','.....bccccb.....',
+        '.....bcbcbb.....','......b..b......','................','................'
+      ];
+      let state = { screen: 'browser', asset: 'dragon', file: 'texture', mobileFileOpen: false };
+      const settings = { grouping: 'Role' };
+      function texture(frost = false) {
+        const el = document.createElement('div');
+        el.className = 'eb-texture'; el.setAttribute('role', 'img');
+        el.setAttribute('aria-label', frost ? 'Example frost texture' : 'Example bone texture');
+        const colors = { o: '#8e8573', b: '#b3a78a', c: frost ? '#afd7df' : '#ded5b5', x: '#343c40' };
+        for (const row of sprite) for (const pixel of row) {
+          const cell = document.createElement('span'); cell.className = 'eb-pixel';
+          if (colors[pixel]) cell.style.background = colors[pixel]; el.append(cell);
+        }
+        return el;
+      }
+      root.querySelectorAll('[data-texture]').forEach(el => el.replaceWith(texture()));
+      function drawFiles() {
+        const list = root.querySelector('[data-file-list]'); list.replaceChildren();
+        const groups = new Map();
+        for (const file of files) {
+          const group = settings.grouping === 'Role' ? file.role : file.path.slice(0, file.path.lastIndexOf('/'));
+          if (!groups.has(group)) groups.set(group, []); groups.get(group).push(file);
+        }
+        for (const [name, entries] of groups) {
+          const group = document.createElement('details'); group.className = 'eb-group'; group.open = true;
+          const title = document.createElement('summary'); title.textContent = name; group.append(title);
+          for (const file of entries) {
+            const button = document.createElement('button'); button.type = 'button'; button.className = 'eb-file';
+            button.dataset.file = file.id; button.setAttribute('aria-pressed', String(file.id === state.file));
+            button.append(document.createTextNode(file.name));
+            const size = document.createElement('span'); size.className = 'eb-file-size'; size.textContent = file.size; button.append(size);
+            button.addEventListener('click', () => { state.file = file.id; state.mobileFileOpen = true; render(); save(); });
+            group.append(button);
+          }
+          list.append(group);
+        }
+      }
+      function render() {
+        root.querySelectorAll('[data-screen]').forEach(el => { el.hidden = el.dataset.screen !== state.screen; });
+        const planned = state.asset === 'golem';
+        root.querySelector('[data-asset-title]').textContent = planned ? 'Stone Golem' : 'Bone Dragon';
+        root.querySelector('[data-asset-meta]').textContent = planned ? 'Entity · Planned · Boss' : 'Entity · 7 files · Boss, Undead';
+        root.querySelector('[data-file-layout]').hidden = planned;
+        root.querySelector('[data-planned]').hidden = !planned;
+        root.querySelector('[data-file-layout]').classList.toggle('eb-file-open', state.mobileFileOpen);
+        const file = files.find(file => file.id === state.file) || files[2];
+        root.querySelector('[data-file-title]').textContent = file.name;
+        root.querySelector('[data-file-role]').textContent = file.role + ' · ' + file.size;
+        root.querySelector('[data-file-path]').textContent = file.path;
+        const preview = root.querySelector('[data-preview-content]'); preview.replaceChildren();
+        if (file.type === 'texture') preview.append(texture(file.frost));
+        else if (file.type === 'json') {
+          const code = document.createElement('pre'); code.className = 'eb-code'; code.textContent = JSON.stringify(file.content, null, 2); preview.append(code);
+        } else {
+          const box = document.createElement('div'); box.className = 'eb-unsupported';
+          const icon = document.createElement('i'); icon.dataset.lucide = 'file'; icon.setAttribute('aria-hidden', 'true');
+          const name = document.createElement('span'); name.textContent = file.name;
+          const caption = document.createElement('span'); caption.textContent = 'No preview for this format'; caption.className = 'eb-label';
+          box.append(icon, name, caption); preview.append(box);
+        }
+        drawFiles();
+        root.querySelector('[data-live]').textContent = state.screen === 'browser' ? 'Select an asset to browse its files.' : planned ? 'A planned asset keeps its identity when files are added.' : 'Select a file to change the preview.';
+        if (globalThis.lucide) globalThis.lucide.createIcons();
+      }
+      function save() {
+        const result = window.openai?.setWidgetState?.({ modelContent: { asset: state.asset === 'golem' ? 'Stone Golem' : 'Bone Dragon', selectedFile: state.file, grouping: settings.grouping }, privateContent: { ...state } });
+        if (result?.catch) result.catch(() => {});
+      }
+      function restore(saved) {
+        const value = saved?.privateContent;
+        if (value && ['browser', 'detail'].includes(value.screen) && ['dragon', 'golem'].includes(value.asset)) {
+          state = { screen: value.screen, asset: value.asset, file: files.some(file => file.id === value.file) ? value.file : 'texture', mobileFileOpen: value.mobileFileOpen === true };
+        }
+        const grouping = saved?.modelContent?.grouping;
+        if (['Role', 'Folder path'].includes(grouping)) settings.grouping = grouping;
+        render();
+      }
+      root.querySelectorAll('[data-asset]').forEach(button => button.addEventListener('click', () => {
+        state.asset = button.dataset.asset; state.screen = 'detail'; state.mobileFileOpen = false; render(); save();
+      }));
+      root.querySelector('[data-back]').addEventListener('click', () => { state.screen = 'browser'; render(); save(); });
+      root.querySelector('[data-files-back]').addEventListener('click', () => { state.mobileFileOpen = false; render(); save(); });
+      restore(window.openai?.widgetState);
+      window.addEventListener('openai:set_globals', event => {
+        if (event.detail?.globals?.widgetState) restore(event.detail.globals.widgetState);
+      });
+      if (globalThis.Tweak) {
+        const tweak = new Tweak({ container: root, onChange: () => { render(); save(); } });
+        tweak.addSelect(settings, 'grouping', { label: 'Group files by', options: ['Role', 'Folder path'] });
+      }
+    })();
+  </script>
+</div>

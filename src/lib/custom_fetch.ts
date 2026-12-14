@@ -102,7 +102,9 @@ async function customFetch<TData = unknown>(
       window.location.pathname !== "/login"
     ) {
       const returnTo = window.location.pathname;
-      const loginPath = /^\/library\/schematics\/[^/?#]+$/.test(returnTo)
+      const loginPath = (/^\/library\/schematics\/[^/?#]+$/.test(returnTo) ||
+        /^\/library\/models-entities(?:\/[a-f\d]{24})?$/i.test(returnTo) ||
+        /^\/projects\/[a-f\d]{24}\/models-entities$/i.test(returnTo))
         ? `/login?returnTo=${encodeURIComponent(returnTo)}`
         : "/login";
       window.location.replace(loginPath);

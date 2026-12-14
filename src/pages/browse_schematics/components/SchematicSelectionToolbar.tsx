@@ -1,9 +1,9 @@
+import Modal from "../../../components/animatedModal/AnimatedModal";
 import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
   Group,
-  Modal,
   Select,
   Stack,
   Text,

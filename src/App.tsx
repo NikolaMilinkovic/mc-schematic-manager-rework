@@ -151,6 +151,9 @@ function App() {
             <Route path="/library/favorites" element={<Library view="favorites" />} />
             <Route path="/library/frequently-used" element={<Library view="frequently-used" />} />
             <Route path="/library/collections/:id" element={<Library />} />
+            <Route path="/library/models-entities" element={<PlatformLibrary assetType="model_entity" />} />
+            <Route path="/library/models-entities/:assetId" element={<PlatformLibrary assetType="model_entity" />} />
+            <Route path="/projects/:projectId/models-entities" element={<PlatformLibrary assetType="model_entity" />} />
             <Route path="/projects" element={<Navigate to="/library" replace />} />
             <Route path="/projects/:projectId" element={<ProjectSchematicRedirect />} />
             <Route path="/projects/:projectId/schematics" element={<PlatformLibrary />} />

@@ -5,11 +5,13 @@ export type StudioUserPermissions = {
   collection: Record<string, boolean>;
   profile: Record<string, boolean>;
   project?: Record<string, boolean>;
+  model_entity?: Record<string, boolean>;
 };
 
 export type StudioManagedUser = {
   _id?: string;
   project_permission_revision?: number;
+  model_entity_permission_revision?: number;
   custom_id: string;
   username: string;
   password: string;

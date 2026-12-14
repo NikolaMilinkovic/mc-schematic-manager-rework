@@ -81,6 +81,7 @@ function normalizeStudioUser(user: StudioManagedUser): StudioManagedUser {
   return {
     _id: user._id,
     project_permission_revision: user.project_permission_revision ?? 0,
+    model_entity_permission_revision: user.model_entity_permission_revision ?? 0,
     custom_id: user.custom_id || crypto.randomUUID(),
     username: user.username ?? "",
     password: user.password ?? "",
@@ -94,6 +95,7 @@ function normalizeStudioUser(user: StudioManagedUser): StudioManagedUser {
     },
     permissions: {
       project: toBooleanRecord(inputPermissions.project),
+      model_entity: toBooleanRecord(inputPermissions.model_entity),
       schematic: {
         ...basePermissions.schematic,
         ...toBooleanRecord(inputPermissions.schematic),
@@ -132,6 +134,7 @@ function createDefaultStudioUser(parentUserId: string): StudioManagedUser {
 
 function StudioUserManager() {
   const projectCatalog = usePlatformStore((state) => state.catalog);
+  const modelsEnabled = usePlatformStore((state) => state.modelEntitiesEnabled);
   const activeUserRaw = useUserStore(selectActiveUser);
   const setActiveUser = useUserStore((state) => state.setActiveUser);
   const activeUser = useMemo(
@@ -367,6 +370,19 @@ function StudioUserManager() {
             onSaved={(permissions, revision) => setStudioUsers(current => current.map(row =>
               row.custom_id === user.custom_id
                 ? { ...row, project_permission_revision: revision, permissions: { ...row.permissions, project: permissions } }
+                : row,
+            ))}
+          />
+        ))}
+        {modelsEnabled && activeUserRaw?.role === "owner" && studioUsers.map(user => (
+          <ProjectPermissions
+            key={`models:${user.custom_id}:${user.model_entity_permission_revision ?? 0}`}
+            group="model_entity"
+            user={user}
+            onReload={() => void loadStudioUsers()}
+            onSaved={(permissions, revision) => setStudioUsers(current => current.map(row =>
+              row.custom_id === user.custom_id
+                ? { ...row, model_entity_permission_revision: revision, permissions: { ...row.permissions, model_entity: permissions } }
                 : row,
             ))}
           />

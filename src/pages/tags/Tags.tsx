@@ -1,10 +1,10 @@
+import Modal from "../../components/animatedModal/AnimatedModal";
 import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
   Group,
   Loader,
-  Modal,
   Paper,
   Stack,
   Text,

@@ -39,7 +39,11 @@ export async function copySchematicLink(id: string): Promise<void> {
 export function loginReturnPath(state: unknown, search = ""): string {
   const path = (state as { returnTo?: unknown } | null)?.returnTo
     ?? new URLSearchParams(search).get("returnTo");
-  return typeof path === "string" && /^\/library\/schematics\/[^/?#]+$/.test(path)
+  return typeof path === "string" && (
+    /^\/library\/schematics\/[^/?#]+$/.test(path) ||
+    /^\/library\/models-entities(?:\/[a-f\d]{24})?$/i.test(path) ||
+    /^\/projects\/[a-f\d]{24}\/models-entities$/i.test(path)
+  )
     ? path
     : "/";
 }

@@ -92,6 +92,7 @@ export default function PlatformNavigation({
     loading,
     error,
     catalog,
+    modelEntitiesEnabled,
     projectVersion,
     pendingPins,
     uncertainPins,
@@ -189,7 +190,7 @@ export default function PlatformNavigation({
     setMenu(null);
     try {
       await loadProject(row._id);
-      await loadProjects();
+      await loadProjects(false, true);
     } catch {
       if (account === platformIdentity())
         popupMessage("Could not reload project.", "error");
@@ -248,7 +249,7 @@ export default function PlatformNavigation({
       />
     );
   }
-  function leaf(path: string, popup = false) {
+  function leaf(path: string, popup = false, label: string = assetTypes.schematic.label) {
     return popup ? (
       <Menu.Item
         component={Link}
@@ -257,7 +258,7 @@ export default function PlatformNavigation({
         leftSection={<IconCube size={16} />}
         onClick={onNavigate}
       >
-        {assetTypes.schematic.label}
+        {label}
       </Menu.Item>
     ) : (
       <Link
@@ -267,9 +268,14 @@ export default function PlatformNavigation({
         onClick={onNavigate}
       >
         <IconCube size={16} />
-        <span>{assetTypes.schematic.label}</span>
+        <span>{label}</span>
       </Link>
     );
+  }
+  function modelLeaf(path: string, popup = false) {
+    const permissions = user?.permissions as { model_entity?: { read?: boolean } } | undefined;
+    return modelEntitiesEnabled && (user?.role === "owner" || permissions?.model_entity?.read === true)
+      ? leaf(path, popup, assetTypes.model_entity.label) : null;
   }
   function branch(
     key: string,
@@ -397,6 +403,7 @@ export default function PlatformNavigation({
                 {pinActions(row)}
                 {(canEdit || canDelete) && <Menu.Divider />}
                 {leaf(`/projects/${row._id}/schematics`, true)}
+                {modelLeaf(`/projects/${row._id}/models-entities`, true)}
               </Menu.Sub.Dropdown>
             </Menu.Sub>
           ) : (
@@ -404,7 +411,7 @@ export default function PlatformNavigation({
               row._id,
               row.name,
               <IconFolder size={17} />,
-              leaf(`/projects/${row._id}/schematics`),
+              <>{leaf(`/projects/${row._id}/schematics`)}{modelLeaf(`/projects/${row._id}/models-entities`)}</>,
               row,
             )
           ),
@@ -551,8 +558,8 @@ export default function PlatformNavigation({
       <nav aria-label="Studio assets" className="platform-nav__scroll">
         {sections.map(({ key, label, path, icon: Icon }) =>
           expanded
-            ? branch(key, label, <Icon size={18} />, leaf(path))
-            : flyout(key, label, <Icon size={18} />, leaf(path, true)),
+            ? branch(key, label, <Icon size={18} />, <>{leaf(path)}{key === "library" && modelLeaf("/library/models-entities")}</>)
+            : flyout(key, label, <Icon size={18} />, <>{leaf(path, true)}{key === "library" && modelLeaf("/library/models-entities", true)}</>),
         )}
         {catalog &&
           projectPermission(user, "read") &&

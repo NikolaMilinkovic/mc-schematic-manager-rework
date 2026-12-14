@@ -1,8 +1,8 @@
+import Modal from "../animatedModal/AnimatedModal";
 import {
   Alert,
   Button,
   Group,
-  Modal,
   Stack,
   Text,
   ThemeIcon,
